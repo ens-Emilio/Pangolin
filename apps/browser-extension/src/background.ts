@@ -142,3 +142,23 @@ init();
 // Declare wasm property on state
 interface ExtendedVaultState extends VaultState { wasm: any }
 const extendedState = state as ExtendedVaultState;
+
+// Feature #61: Context menu for quick password generation
+if (typeof chrome !== 'undefined' && chrome.contextMenus) {
+  chrome.runtime?.onInstalled?.addListener(() => {
+    chrome.contextMenus.create({
+      id: 'pangolin-generate-password',
+      title: 'Pangolin: Gerar Senha Forte',
+      contexts: ['editable'],
+    });
+  });
+}
+
+// Feature #65: Update extension badge count for active tab
+export function updateExtensionBadge(matchCount: number, tabId?: number): void {
+  if (typeof chrome !== 'undefined' && chrome.action) {
+    const text = matchCount > 0 ? String(matchCount) : '';
+    chrome.action.setBadgeText({ text, tabId });
+    chrome.action.setBadgeBackgroundColor({ color: '#000000', tabId });
+  }
+}

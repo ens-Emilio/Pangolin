@@ -53,7 +53,7 @@ import { LOCALE_LABELS, TRANSLATIONS, type Locale } from './i18n/translations';
 import { EntropyMeter } from './components/EntropyMeter';
 import { PangolinLogo } from './components/PangolinLogo';
 
-const APP_VERSION = 'v0.1.6';
+const APP_VERSION = 'v0.1.7';
 const AUTO_LOCK_MS = 5 * 60 * 1000;
 
 type PanelMode = 'none' | 'generator' | 'audit' | 'export' | 'themes';
@@ -62,7 +62,14 @@ type BuiltinTheme = 'black' | 'white' | 'high-contrast' | 'system';
 export function App() {
   const [locale, setLocale] = useState<Locale>(() => {
     const saved = typeof window !== 'undefined' ? localStorage.getItem('pangolin-locale') : null;
-    return saved === 'en' || saved === 'es' ? saved : 'pt-BR';
+    return saved === 'en' ||
+      saved === 'es' ||
+      saved === 'fr' ||
+      saved === 'de' ||
+      saved === 'ja' ||
+      saved === 'zh'
+      ? saved
+      : 'pt-BR';
   });
   const t = TRANSLATIONS[locale];
 
@@ -76,6 +83,8 @@ export function App() {
   });
   const [compactMode, setCompactMode] = useState(false);
   const [showVirtualKeyboard, setShowVirtualKeyboard] = useState(false);
+  const [statusFilter, setStatusFilter] = useState<'all' | 'weak' | 'no-totp'>('all');
+  const [undoDeleted, setUndoDeleted] = useState<VaultItem | null>(null);
   const [contentProtected, setContentProtected] = useState(false);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [commandQuery, setCommandQuery] = useState('');
@@ -424,6 +433,8 @@ export function App() {
     const q = searchQuery.trim().toLowerCase();
     const list = items.filter((item) => {
       if (onlyFavorites && !favoriteIds[item.id]) return false;
+      if (statusFilter === 'weak' && calculateEntropyBits(item.password) >= 50) return false;
+      if (statusFilter === 'no-totp' && !!item.totpSecret) return false;
       if (!q) return true;
       return (
         fuzzyMatch(q, item.title) ||
@@ -433,7 +444,7 @@ export function App() {
       );
     });
     return [...list].sort((a, b) => Number(!!favoriteIds[b.id]) - Number(!!favoriteIds[a.id]));
-  }, [items, searchQuery, onlyFavorites, favoriteIds]);
+  }, [items, searchQuery, onlyFavorites, favoriteIds, statusFilter]);
 
   const toggleFavorite = (id: string) => {
     setFavoriteIds((prev) => {
@@ -565,6 +576,7 @@ export function App() {
   };
 
   const handleDeleteItem = async (id: string) => {
+    const target = items.find((i) => i.id === id) ?? null;
     try {
       await deleteVaultItem(id);
       setItems((prev) => prev.filter((item) => item.id !== id));
@@ -572,9 +584,27 @@ export function App() {
         handleResetForm();
       }
       setConfirmDeleteId(null);
+      if (target) {
+        setUndoDeleted(target);
+        window.setTimeout(() => setUndoDeleted((cur) => (cur?.id === target.id ? null : cur)), 6000);
+      }
     } catch (err) {
       setFormFeedback(String(err));
     }
+  };
+
+  const handleUndoDelete = async () => {
+    if (!undoDeleted) return;
+    const restored = await addLoginItem({
+      title: undoDeleted.title,
+      username: undoDeleted.username,
+      domain: undoDeleted.domain,
+      password: undoDeleted.password,
+      totpSecret: undoDeleted.totpSecret,
+      tags: undoDeleted.tags,
+    });
+    setItems((prev) => [restored, ...prev]);
+    setUndoDeleted(null);
   };
 
   const handleLoadForEdit = (item: VaultItem) => {
@@ -602,7 +632,7 @@ export function App() {
   };
 
   const cycleLocale = () => {
-    const order: Locale[] = ['pt-BR', 'en', 'es'];
+    const order: Locale[] = ['pt-BR', 'en', 'es', 'fr', 'de', 'ja', 'zh'];
     const next = order[(order.indexOf(locale) + 1) % order.length];
     setLocale(next);
   };
@@ -1196,6 +1226,16 @@ export function App() {
                   >
                     {compactMode ? 'Compacto' : 'Confortável'}
                   </button>
+                  <select
+                    value={statusFilter}
+                    onChange={(e) => setStatusFilter(e.target.value as 'all' | 'weak' | 'no-totp')}
+                    className="pangolin-input py-1 px-2 text-[0.78rem]"
+                    aria-label="Filter by status"
+                  >
+                    <option value="all">Todos</option>
+                    <option value="weak">Fracas</option>
+                    <option value="no-totp">Sem TOTP</option>
+                  </select>
                 </div>
                 <span className="font-pangolin-mono text-[0.75rem] text-[var(--muted)]">
                   {filteredItems.length} {filteredItems.length === 1 ? t.itemSingular : t.itemPlural}
@@ -1268,6 +1308,11 @@ export function App() {
                             <span className="truncate">
                               {item.username} <span aria-hidden="true">·</span> {item.domain}
                             </span>
+                            {item.domain && item.domain.startsWith('http://') && (
+                              <span className="rounded bg-[var(--warning)]/20 px-1.5 py-0.5 text-[0.68rem] font-semibold text-[var(--warning)]">
+                                HTTP
+                              </span>
+                            )}
                             {item.domain && (
                               <a
                                 href={
@@ -1915,6 +1960,21 @@ export function App() {
               </section>
             )}
           </main>
+
+          {undoDeleted && (
+            <div className="fixed bottom-5 right-5 z-50 flex items-center gap-3 rounded-[10px] border border-[var(--border)] bg-[var(--surface-solid)] px-4 py-2.5 shadow-lg">
+              <span className="text-[0.85rem] text-[var(--text)]">
+                "{undoDeleted.title}" removido
+              </span>
+              <button
+                type="button"
+                onClick={() => void handleUndoDelete()}
+                className="pangolin-btn pangolin-btn-primary pangolin-btn-sm"
+              >
+                Desfazer
+              </button>
+            </div>
+          )}
 
           {commandPaletteOpen && (
             <div

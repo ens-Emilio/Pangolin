@@ -3,6 +3,14 @@
 Todas as mudanças notáveis neste projeto serão documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [0.1.7] - 2026-11-29
+
+### Adicionado
+- **7 idiomas completos** na UI desktop: `pt-BR`, `en`, `es`, `fr`, `de`, `ja`, `zh` (#100).
+- **Desfazer (Undo)** com toast de 6s ao excluir credenciais (#55).
+- **Filtro rápido por Status** (Todos / Fracas / Sem TOTP) (#43) e **alerta visual HTTP** em URLs sem HTTPS (#38).
+- **Extensão de Navegador**: Menu de contexto para gerar senha forte (#61) e Badge contador de credenciais correspondentes (#65).
+
 ## [0.1.6] - 2026-11-29
 
 ### Adicionado
