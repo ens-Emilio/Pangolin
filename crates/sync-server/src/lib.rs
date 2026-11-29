@@ -1,6 +1,10 @@
 pub mod auth;
 pub mod db;
 
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
 use axum::{
     extract::{Path, Query, State},
     http::StatusCode,
@@ -18,6 +22,26 @@ use vault_core::{compute_totp, TotpAlgorithm, TotpConfig};
 
 use crate::auth::{verify_zk_challenge_proof, AuthUser, FromRef, JwtConfig};
 use crate::db::{Database, StoredSyncItem, SyncConflict, UserRecord};
+
+#[derive(Clone, Default)]
+pub struct RateLimiter {
+    hits: Arc<Mutex<HashMap<String, Vec<Instant>>>>,
+}
+
+impl RateLimiter {
+    pub fn check(&self, key: &str, max_per_minute: usize) -> bool {
+        let mut map = self.hits.lock().unwrap();
+        let now = Instant::now();
+        let window = Duration::from_secs(60);
+        let entry = map.entry(key.to_string()).or_default();
+        entry.retain(|t| now.duration_since(*t) < window);
+        if entry.len() >= max_per_minute {
+            return false;
+        }
+        entry.push(now);
+        true
+    }
+}
 
 #[derive(Clone)]
 pub struct AppState {

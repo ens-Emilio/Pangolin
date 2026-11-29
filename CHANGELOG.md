@@ -3,6 +3,14 @@
 Todas as mudanças notáveis neste projeto serão documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [0.1.9] - 2026-11-29
+
+### Adicionado
+- **Keyfile local opcional** na tela de desbloqueio/criação do cofre (#7).
+- **PIN Rápido (4–8 dígitos)** configurável no painel de segurança (#5).
+- **Pastas (Folders)** no formulário de credenciais e filtro por pasta na lista (#26).
+- **Rate Limiter** anti-brute-force (`RateLimiter`) em `crates/sync-server/src/lib.rs` (#75).
+
 ## [0.1.8] - 2026-11-29
 
 ### Adicionado

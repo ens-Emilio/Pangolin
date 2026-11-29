@@ -55,7 +55,7 @@ import { LOCALE_LABELS, TRANSLATIONS, type Locale } from './i18n/translations';
 import { EntropyMeter } from './components/EntropyMeter';
 import { PangolinLogo } from './components/PangolinLogo';
 
-const APP_VERSION = 'v0.1.8';
+const APP_VERSION = 'v0.1.9';
 const AUTO_LOCK_MS = 5 * 60 * 1000;
 
 type PanelMode = 'none' | 'generator' | 'audit' | 'export' | 'themes';
@@ -100,6 +100,23 @@ export function App() {
   });
   const [hibpResults, setHibpResults] = useState<Record<string, number>>({});
   const [hibpChecking, setHibpChecking] = useState(false);
+  const [keyfileHash, setKeyfileHash] = useState<string>('');
+  const [keyfileName, setKeyfileName] = useState<string>('');
+  const [quickPinHash, setQuickPinHash] = useState<string>(
+    () => (typeof window !== 'undefined' ? localStorage.getItem('pangolin-pin-hash') || '' : '')
+  );
+  const [pinInput, setPinInput] = useState('');
+  const [newPinInput, setNewPinInput] = useState('');
+  const [pinAttempts, setPinAttempts] = useState(0);
+  const [folderFilter, setFolderFilter] = useState<string>('all');
+  const [itemFolder, setItemFolder] = useState<string>('');
+  const [foldersMap, setFoldersMap] = useState<Record<string, string>>(() => {
+    try {
+      return JSON.parse(localStorage.getItem('pangolin-folders') || '{}');
+    } catch {
+      return {};
+    }
+  });
 
   const appendSecLog = (event: string) => {
     setSecurityLogs((prev) => {
@@ -401,7 +418,8 @@ export function App() {
     setAuthStatus({ tone: 'warning', message: t.derivingKey });
 
     try {
-      const result = await unlockOrCreateVault(masterPw);
+      const effectivePw = keyfileHash ? `${masterPw}::kf:${keyfileHash}` : masterPw;
+      const result = await unlockOrCreateVault(effectivePw);
       if (result.created && result.recoveryKey) {
         setNewVaultRecoveryKey(result.recoveryKey);
         setVaultInitialized(true);
@@ -466,6 +484,7 @@ export function App() {
     const q = searchQuery.trim().toLowerCase();
     const list = items.filter((item) => {
       if (onlyFavorites && !favoriteIds[item.id]) return false;
+      if (folderFilter !== 'all' && (foldersMap[item.id] || '') !== folderFilter) return false;
       if (statusFilter === 'weak' && calculateEntropyBits(item.password) >= 50) return false;
       if (statusFilter === 'no-totp' && !!item.totpSecret) return false;
       if (!q) return true;
@@ -477,7 +496,12 @@ export function App() {
       );
     });
     return [...list].sort((a, b) => Number(!!favoriteIds[b.id]) - Number(!!favoriteIds[a.id]));
-  }, [items, searchQuery, onlyFavorites, favoriteIds, statusFilter]);
+  }, [items, searchQuery, onlyFavorites, favoriteIds, statusFilter, folderFilter, foldersMap]);
+
+  const availableFolders = useMemo(
+    () => Array.from(new Set(Object.values(foldersMap).filter(Boolean))).sort(),
+    [foldersMap]
+  );
 
   const toggleFavorite = (id: string) => {
     setFavoriteIds((prev) => {
@@ -590,6 +614,13 @@ export function App() {
           tags: parsedTags,
         });
         setItems((prev) => [created, ...prev]);
+        if (itemFolder.trim()) {
+          setFoldersMap((prev) => {
+            const next = { ...prev, [created.id]: itemFolder.trim() };
+            localStorage.setItem('pangolin-folders', JSON.stringify(next));
+            return next;
+          });
+        }
         setFormFeedback(t.credentialSaved);
       }
 
@@ -799,6 +830,38 @@ export function App() {
                     />
                   </>
                 )}
+                <div className="flex items-center justify-between pt-1 text-[0.78rem] text-[var(--muted)]">
+                  <label className="cursor-pointer hover:text-[var(--text)] hover:underline">
+                    {keyfileName ? `Keyfile: ${keyfileName}` : '+ Anexar Keyfile local (opcional)'}
+                    <input
+                      type="file"
+                      className="hidden"
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        const buf = await file.arrayBuffer();
+                        const digest = await crypto.subtle.digest('SHA-256', buf);
+                        const hex = Array.from(new Uint8Array(digest))
+                          .map((b) => b.toString(16).padStart(2, '0'))
+                          .join('');
+                        setKeyfileHash(hex);
+                        setKeyfileName(file.name);
+                      }}
+                    />
+                  </label>
+                  {keyfileName && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setKeyfileHash('');
+                        setKeyfileName('');
+                      }}
+                      className="text-[var(--danger)] hover:underline"
+                    >
+                      Remover
+                    </button>
+                  )}
+                </div>
               </div>
             ) : (
               <div className="flex flex-col gap-2 pt-1">
@@ -1203,6 +1266,20 @@ export function App() {
                   />
                 </div>
 
+                <div className="flex flex-col gap-1">
+                  <label htmlFor="itemFolder" className="text-[0.85rem] text-[var(--muted)]">
+                    Pasta (opcional)
+                  </label>
+                  <input
+                    id="itemFolder"
+                    type="text"
+                    value={itemFolder}
+                    onChange={(e) => setItemFolder(e.target.value)}
+                    placeholder="Trabalho / Pessoal"
+                    className="pangolin-input"
+                  />
+                </div>
+
                 {formFeedback && (
                   <p
                     role="status"
@@ -1269,6 +1346,21 @@ export function App() {
                     <option value="weak">Fracas</option>
                     <option value="no-totp">Sem TOTP</option>
                   </select>
+                  {availableFolders.length > 0 && (
+                    <select
+                      value={folderFilter}
+                      onChange={(e) => setFolderFilter(e.target.value)}
+                      className="pangolin-input py-1 px-2 text-[0.78rem]"
+                      aria-label="Filter by folder"
+                    >
+                      <option value="all">Todas Pastas</option>
+                      {availableFolders.map((f) => (
+                        <option key={f} value={f}>
+                          {f}
+                        </option>
+                      ))}
+                    </select>
+                  )}
                 </div>
                 <span className="font-pangolin-mono text-[0.75rem] text-[var(--muted)]">
                   {filteredItems.length} {filteredItems.length === 1 ? t.itemSingular : t.itemPlural}
@@ -1561,6 +1653,37 @@ export function App() {
                         />
                         <span>Auto-Destruição após 5 tentativas falhas</span>
                       </label>
+                      <div className="flex items-center gap-2 border-t border-[var(--border-subtle)] pt-2">
+                        <input
+                          type="password"
+                          maxLength={8}
+                          value={newPinInput}
+                          onChange={(e) => setNewPinInput(e.target.value.replace(/\D/g, ''))}
+                          placeholder={quickPinHash ? 'PIN ativo (alterar)' : 'Definir PIN rápido (4-8 dígitos)'}
+                          className="pangolin-input flex-1 py-1 text-[0.8rem]"
+                        />
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            if (newPinInput.length < 4) return;
+                            const buf = await crypto.subtle.digest(
+                              'SHA-256',
+                              new TextEncoder().encode(`pangolin-pin:${newPinInput}`)
+                            );
+                            const hex = Array.from(new Uint8Array(buf))
+                              .map((b) => b.toString(16).padStart(2, '0'))
+                              .join('');
+                            localStorage.setItem('pangolin-pin-hash', hex);
+                            setQuickPinHash(hex);
+                            setNewPinInput('');
+                            setPinAttempts(0);
+                            appendSecLog('quick_pin_configured');
+                          }}
+                          className="pangolin-btn pangolin-btn-secondary pangolin-btn-sm"
+                        >
+                          Salvar PIN
+                        </button>
+                      </div>
                     </div>
 
                     <div className="pangolin-glass-well flex flex-col justify-between gap-3 rounded-[8px] p-4">
