@@ -133,6 +133,29 @@ impl Database {
                 status TEXT NOT NULL DEFAULT 'idle',
                 created_at TEXT NOT NULL
             );
+
+            CREATE TABLE IF NOT EXISTS team_members (
+                team_id TEXT NOT NULL,
+                user_email TEXT NOT NULL,
+                role TEXT NOT NULL DEFAULT 'viewer',
+                added_at TEXT NOT NULL,
+                PRIMARY KEY (team_id, user_email)
+            );
+
+            CREATE TABLE IF NOT EXISTS team_policies (
+                team_id TEXT PRIMARY KEY,
+                min_password_length INTEGER NOT NULL DEFAULT 12,
+                require_2fa INTEGER NOT NULL DEFAULT 1,
+                updated_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS team_audit_logs (
+                id TEXT PRIMARY KEY,
+                team_id TEXT NOT NULL,
+                actor_id TEXT NOT NULL,
+                action TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            );
             ",
         )?;
         Ok(Self {

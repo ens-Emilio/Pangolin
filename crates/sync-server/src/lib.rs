@@ -143,6 +143,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/v1/send/:id", get(consume_send_route))
         .route("/api/v1/devices", get(list_devices_route).post(register_device_route))
         .route("/api/v1/teams", get(list_teams_route).post(create_team_route))
+        .route("/api/v1/auth/oidc/config", get(oidc_config_route))
         .route("/api/v1/emergency", get(list_emergency_route).post(add_emergency_route))
         .route("/api/v1/sync", get(pull_sync).post(push_sync))
         .layer(CorsLayer::permissive())
@@ -523,4 +524,12 @@ async fn list_emergency_route(
         .list_emergency_access(&claims.sub)
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     Ok(Json(list))
+}
+
+async fn oidc_config_route() -> Json<serde_json::Value> {
+    Json(serde_json::json!({
+        "oidc_supported": true,
+        "scim_supported": true,
+        "zero_knowledge_key_custody": "client_only"
+    }))
 }

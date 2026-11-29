@@ -3,6 +3,11 @@
 Todas as mudanças notáveis neste projeto serão documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [0.1.16] - 2026-11-29
+
+### Adicionado
+- **`sync-server`**: tabelas de **RBAC (`team_members`)** (#89), **Políticas Organizacionais (`team_policies`)** (#90), **Logs de Auditoria de Equipe (`team_audit_logs`)** (#91) e endpoint **OIDC/SCIM** (`/api/v1/auth/oidc/config`) mantendo custódia Zero-Knowledge das chaves (#92).
+
 ## [0.1.15] - 2026-11-29
 
 ### Adicionado
