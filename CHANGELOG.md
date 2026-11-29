@@ -3,6 +3,14 @@
 Todas as mudanças notáveis neste projeto serão documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [0.1.5] - 2026-11-29
+
+### Adicionado
+- **Favoritos** com botão estrela, fixação no topo e filtro dedicado na lista do cofre.
+- **Gerador de Passphrases (Diceware)** + **Histórico da sessão** (últimas 10 senhas/passphrases geradas) na UI desktop.
+- **Pontuação de Saúde do Cofre (0–100)** no painel Auditoria.
+- **Editor Visual de Tema Personalizado** (seletores de cor em tempo real para `bg`, `surface`, `text` e `primary` + reset).
+
 ## [0.1.4] - 2026-11-29
 
 ### Adicionado

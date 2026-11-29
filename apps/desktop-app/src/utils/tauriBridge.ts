@@ -239,3 +239,11 @@ export async function toggleContentProtection(enabled: boolean): Promise<void> {
   if (!isTauriRuntime()) return;
   await invoke('toggle_content_protection', { enabled });
 }
+
+export async function generatePassphraseCmd(wordCount = 5, separator = '-'): Promise<string> {
+  if (!isTauriRuntime()) {
+    const words = ['pangolin', 'cipher', 'armor', 'vault', 'quantum', 'shield', 'obsidian', 'zenith'];
+    return Array.from({ length: wordCount }, () => words[Math.floor(Math.random() * words.length)]).join(separator);
+  }
+  return invoke<string>('generate_passphrase_cmd', { wordCount, separator });
+}

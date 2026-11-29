@@ -14,6 +14,7 @@ import {
   Search,
   ShieldAlert,
   ShieldCheck,
+  Star,
   Sun,
   Trash2,
   X,
@@ -33,6 +34,7 @@ import {
   deleteVaultItem,
   exportCsvVault,
   exportEncryptedVaultJson,
+  generatePassphraseCmd,
   generateStrongPassword,
   getVaultStatus,
   importCsvVault,
@@ -48,7 +50,7 @@ import { LOCALE_LABELS, TRANSLATIONS, type Locale } from './i18n/translations';
 import { EntropyMeter } from './components/EntropyMeter';
 import { PangolinLogo } from './components/PangolinLogo';
 
-const APP_VERSION = 'v0.1.4';
+const APP_VERSION = 'v0.1.5';
 const AUTO_LOCK_MS = 5 * 60 * 1000;
 
 type PanelMode = 'none' | 'generator' | 'audit' | 'export' | 'themes';
@@ -69,6 +71,21 @@ export function App() {
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [commandQuery, setCommandQuery] = useState('');
   const [csvImportMsg, setCsvImportMsg] = useState<string | null>(null);
+  const [genHistory, setGenHistory] = useState<string[]>([]);
+  const [onlyFavorites, setOnlyFavorites] = useState(false);
+  const [favoriteIds, setFavoriteIds] = useState<Record<string, boolean>>(() => {
+    try {
+      return JSON.parse(localStorage.getItem('pangolin-favorites') || '{}');
+    } catch {
+      return {};
+    }
+  });
+  const [customTheme, setCustomTheme] = useState({
+    bg: '#000000',
+    surface: '#0e0e0e',
+    text: '#ffffff',
+    primary: '#ffffff',
+  });
 
   const [vaultInitialized, setVaultInitialized] = useState<boolean>(true);
   const [isUnlocked, setIsUnlocked] = useState(false);
@@ -385,15 +402,26 @@ export function App() {
 
   const filteredItems = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return items;
-    return items.filter(
-      (item) =>
+    const list = items.filter((item) => {
+      if (onlyFavorites && !favoriteIds[item.id]) return false;
+      if (!q) return true;
+      return (
         item.title.toLowerCase().includes(q) ||
         item.username.toLowerCase().includes(q) ||
         item.domain.toLowerCase().includes(q) ||
         item.tags.some((tag) => tag.toLowerCase().includes(q))
-    );
-  }, [items, searchQuery]);
+      );
+    });
+    return [...list].sort((a, b) => Number(!!favoriteIds[b.id]) - Number(!!favoriteIds[a.id]));
+  }, [items, searchQuery, onlyFavorites, favoriteIds]);
+
+  const toggleFavorite = (id: string) => {
+    setFavoriteIds((prev) => {
+      const next = { ...prev, [id]: !prev[id] };
+      localStorage.setItem('pangolin-favorites', JSON.stringify(next));
+      return next;
+    });
+  };
 
   const auditSummary = useMemo(() => auditVaultItems(items), [items]);
 
@@ -430,6 +458,29 @@ export function App() {
     setGenOpts(nextOpts);
     const pw = await generateStrongPassword(nextOpts);
     setGeneratedPw(pw);
+    setGenHistory((prev) => [pw, ...prev.filter((p) => p !== pw)].slice(0, 10));
+  };
+
+  const generateDiceware = async () => {
+    const phrase = await generatePassphraseCmd(5, '-');
+    setGeneratedPw(phrase);
+    setGenHistory((prev) => [phrase, ...prev.filter((p) => p !== phrase)].slice(0, 10));
+  };
+
+  const applyCustomThemeVars = (ct = customTheme) => {
+    const root = document.documentElement;
+    root.style.setProperty('--bg', ct.bg);
+    root.style.setProperty('--surface', ct.surface);
+    root.style.setProperty('--surface-solid', ct.surface);
+    root.style.setProperty('--text', ct.text);
+    root.style.setProperty('--primary', ct.primary);
+  };
+
+  const clearCustomThemeVars = () => {
+    const root = document.documentElement;
+    ['--bg', '--surface', '--surface-solid', '--text', '--primary'].forEach((k) =>
+      root.style.removeProperty(k)
+    );
   };
 
   const handleFormSubmit = async (e: React.FormEvent) => {
@@ -1070,9 +1121,21 @@ export function App() {
               className="pangolin-glass-card flex min-w-0 flex-col gap-[10px] rounded-[12px] p-[18px]"
             >
               <div className="flex items-center justify-between gap-2">
-                <h2 id="vault-list-heading" className="text-[1.1rem] font-bold leading-[1.3] text-[var(--text)]">
-                  {t.vaultHeading}
-                </h2>
+                <div className="flex items-center gap-2">
+                  <h2 id="vault-list-heading" className="text-[1.1rem] font-bold leading-[1.3] text-[var(--text)]">
+                    {t.vaultHeading}
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => setOnlyFavorites((v) => !v)}
+                    className={`pangolin-btn pangolin-btn-sm ${
+                      onlyFavorites ? 'pangolin-btn-primary' : 'pangolin-btn-secondary'
+                    }`}
+                    title="Filter favorites"
+                  >
+                    <Star size={12} fill={onlyFavorites ? 'currentColor' : 'none'} />
+                  </button>
+                </div>
                 <span className="font-pangolin-mono text-[0.75rem] text-[var(--muted)]">
                   {filteredItems.length} {filteredItems.length === 1 ? t.itemSingular : t.itemPlural}
                 </span>
@@ -1109,6 +1172,18 @@ export function App() {
                       >
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => toggleFavorite(item.id)}
+                              className="text-[var(--muted)] hover:text-[var(--warning)]"
+                              aria-label="Toggle favorite"
+                            >
+                              <Star
+                                size={14}
+                                fill={favoriteIds[item.id] ? 'var(--warning)' : 'none'}
+                                color={favoriteIds[item.id] ? 'var(--warning)' : 'currentColor'}
+                              />
+                            </button>
                             <button
                               type="button"
                               onClick={() => handleLoadForEdit(item)}
@@ -1294,10 +1369,39 @@ export function App() {
                         <h4 className="text-[0.95rem] font-semibold text-[var(--text)]">
                           {t.customThemesTitle}
                         </h4>
-                        <p className="text-[0.82rem] text-[var(--muted)]">{t.customThemesDesc}</p>
+                        <div className="grid grid-cols-2 gap-2 pt-1 text-[0.8rem]">
+                          {(['bg', 'surface', 'text', 'primary'] as const).map((field) => (
+                            <label key={field} className="flex items-center justify-between gap-2 text-[var(--muted)]">
+                              <span className="uppercase">{field}</span>
+                              <input
+                                type="color"
+                                value={customTheme[field]}
+                                onChange={(e) => {
+                                  const next = { ...customTheme, [field]: e.target.value };
+                                  setCustomTheme(next);
+                                  applyCustomThemeVars(next);
+                                }}
+                                className="h-6 w-10 cursor-pointer rounded border border-[var(--border)] bg-transparent"
+                              />
+                            </label>
+                          ))}
+                        </div>
                       </div>
-                      <div className="rounded-[6px] border border-dashed border-[var(--border)] px-3 py-2.5 text-center text-[0.78rem] text-[var(--muted)]">
-                        {t.customThemesSlot}
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          onClick={() => applyCustomThemeVars()}
+                          className="pangolin-btn pangolin-btn-primary pangolin-btn-sm"
+                        >
+                          Aplicar
+                        </button>
+                        <button
+                          type="button"
+                          onClick={clearCustomThemeVars}
+                          className="pangolin-btn pangolin-btn-secondary pangolin-btn-sm"
+                        >
+                          Resetar
+                        </button>
                       </div>
                     </div>
 
@@ -1392,6 +1496,13 @@ export function App() {
                         </button>
                         <button
                           type="button"
+                          onClick={() => void generateDiceware()}
+                          className="pangolin-btn pangolin-btn-secondary pangolin-btn-sm"
+                        >
+                          Passphrase (Diceware)
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => void handleCopyPanelText(generatedPw)}
                           className="pangolin-btn pangolin-btn-secondary pangolin-btn-sm"
                           style={
@@ -1414,6 +1525,23 @@ export function App() {
                           {t.useInForm}
                         </button>
                       </div>
+                      {genHistory.length > 0 && (
+                        <div className="pangolin-glass-well rounded-[8px] p-2.5 text-[0.78rem]">
+                          <div className="mb-1 text-[var(--muted)]">Histórico da sessão ({genHistory.length})</div>
+                          <div className="flex flex-col gap-1 max-h-[110px] overflow-y-auto">
+                            {genHistory.map((h) => (
+                              <button
+                                key={h}
+                                type="button"
+                                onClick={() => setGeneratedPw(h)}
+                                className="font-pangolin-mono truncate text-left text-[var(--text)] hover:underline"
+                              >
+                                {h}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
                     </div>
 
                     <div className="pangolin-glass-well flex flex-col gap-2.5 rounded-[8px] p-3">
@@ -1485,6 +1613,19 @@ export function App() {
                 {panelMode === 'audit' && (
                   <div className="flex flex-col gap-3">
                     <div className="pangolin-glass-well flex flex-wrap items-center gap-6 rounded-[8px] px-4 py-3 text-[0.85rem]">
+                      <div>
+                        <span className="text-[var(--muted)]">Score: </span>
+                        <strong className="font-pangolin-mono text-[var(--text)]">
+                          {Math.max(
+                            0,
+                            100 -
+                              auditSummary.weakCount * 15 -
+                              auditSummary.reusedCount * 12 -
+                              auditSummary.missingTotpCount * 3
+                          )}
+                          /100
+                        </strong>
+                      </div>
                       <div>
                         <span className="text-[var(--muted)]">{t.totalAnalyzed} </span>
                         <strong className="font-pangolin-mono text-[var(--text)]">
