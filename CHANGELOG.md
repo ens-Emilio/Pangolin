@@ -3,6 +3,11 @@
 Todas as mudanças notáveis neste projeto serão documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [0.1.22] - 2026-11-29
+
+### Verificado & Documentado
+- Verificação completa de build (`pnpm build`) e testes do workspace Rust (`cargo test --workspace`) consolidando todas as entregas de `v0.1.18` a `v0.1.22`.
+
 ## [0.1.21] - 2026-11-29
 
 ### Adicionado
