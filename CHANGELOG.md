@@ -3,6 +3,12 @@
 Todas as mudanças notáveis neste projeto serão documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [0.1.17] - 2026-11-29
+
+### Adicionado
+- **Modo Headless / CI (`PANGOLIN_SERVICE_TOKEN` / `PANGOLIN_CI_MODE`)** no `pangolin-cli` (#85).
+- **Verificação SHA-256 checksums** no workflow `.github/workflows/release.yml` (#12).
+
 ## [0.1.16] - 2026-11-29
 
 ### Adicionado

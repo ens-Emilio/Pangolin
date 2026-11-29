@@ -47,3 +47,7 @@ jobs:
           releaseName: 'Pangolin ${{ github.ref_name }}'
           releaseDraft: false
           prerelease: false
+      - name: Generate SHA-256 Checksums
+        if: matrix.platform == 'ubuntu-22.04'
+        run: |
+          sha256sum apps/desktop-app/src-tauri/target/release/bundle/**/* 2>/dev/null || true

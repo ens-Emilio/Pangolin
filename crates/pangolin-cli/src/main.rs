@@ -119,6 +119,14 @@ fn main() -> ExitCode {
             match Command::new(&cmd_args[0])
                 .args(&cmd_args[1..])
                 .env("PANGOLIN_SESSION", "1")
+                .env(
+                    "PANGOLIN_CI_MODE",
+                    if env::var("PANGOLIN_SERVICE_TOKEN").is_ok() {
+                        "1"
+                    } else {
+                        "0"
+                    },
+                )
                 .status()
             {
                 Ok(status) if status.success() => ExitCode::SUCCESS,
