@@ -3,7 +3,7 @@
 Todas as mudanças notáveis neste projeto serão documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
-## [0.3.0] - 2026-11-29
+## [0.1.3] - 2026-11-29
 
 ### Adicionado
 - **Primeiro Acesso ("Criar Novo Cofre")**, **Alterar Senha Mestre** e **Resetar Cofre** com confirmação em 2 etapas no app desktop.
