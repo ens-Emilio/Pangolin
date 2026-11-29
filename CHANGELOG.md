@@ -3,6 +3,11 @@
 Todas as mudanças notáveis neste projeto serão documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [0.1.21] - 2026-11-29
+
+### Adicionado
+- **Fila Offline-First de sincronização (`enqueueOfflineSyncOp`, `readOfflineSyncQueue`, `clearOfflineSyncQueue`)** (#71).
+
 ## [0.1.20] - 2026-11-29
 
 ### Adicionado

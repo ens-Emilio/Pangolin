@@ -391,3 +391,40 @@ export function resolveSyncConflict<T extends { updatedAt: string }>(
   if (strategy === 'server') return serverItem;
   return new Date(localItem.updatedAt) >= new Date(serverItem.updatedAt) ? localItem : serverItem;
 }
+
+// Feature #71: Offline-First sync queue persisted in localStorage
+export interface SyncQueueOp {
+  id: string;
+  op: 'upsert' | 'delete';
+  itemId: string;
+  queuedAt: string;
+}
+
+const SYNC_QUEUE_KEY = 'pangolin-offline-sync-queue';
+
+export function enqueueOfflineSyncOp(op: 'upsert' | 'delete', itemId: string): SyncQueueOp[] {
+  const current = readOfflineSyncQueue();
+  const next: SyncQueueOp[] = [
+    ...current,
+    { id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, op, itemId, queuedAt: new Date().toISOString() },
+  ];
+  if (typeof localStorage !== 'undefined') {
+    localStorage.setItem(SYNC_QUEUE_KEY, JSON.stringify(next));
+  }
+  return next;
+}
+
+export function readOfflineSyncQueue(): SyncQueueOp[] {
+  if (typeof localStorage === 'undefined') return [];
+  try {
+    return JSON.parse(localStorage.getItem(SYNC_QUEUE_KEY) || '[]');
+  } catch {
+    return [];
+  }
+}
+
+export function clearOfflineSyncQueue(): void {
+  if (typeof localStorage !== 'undefined') {
+    localStorage.setItem(SYNC_QUEUE_KEY, '[]');
+  }
+}
