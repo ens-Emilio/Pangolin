@@ -3,6 +3,15 @@
 Todas as mudanças notáveis neste projeto serão documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [0.1.8] - 2026-11-29
+
+### Adicionado
+- **Auto-Destruição após 5 tentativas falhas** configurável na UI (#8).
+- **Logs Locais de Segurança** exibidos no painel de Auditoria (#15).
+- **Consulta HIBP *k-anonymity* real na UI** (SHA-1 prefixo de 5 chars, zero vazamento) (#36).
+- **Alerta de domínios com 2FA disponível** sem TOTP configurado (#39).
+- **Git Credential Helper (`pangolin git-credential`)** no `pangolin-cli` (#79).
+
 ## [0.1.7] - 2026-11-29
 
 ### Adicionado

@@ -128,15 +128,28 @@ fn main() -> ExitCode {
         "completions" => {
             let shell = args.get(1).map(|s| s.as_str()).unwrap_or("bash");
             match shell {
-                "bash" => println!("complete -W \"gen passphrase totp hibp run completions\" pangolin"),
-                "zsh" => println!("compdef '_arguments \"1: :(gen passphrase totp hibp run completions)\"' pangolin"),
-                "fish" => println!("complete -c pangolin -f -a \"gen passphrase totp hibp run completions\""),
+                "bash" => println!("complete -W \"gen passphrase totp hibp run git-credential completions\" pangolin"),
+                "zsh" => println!("compdef '_arguments \"1: :(gen passphrase totp hibp run git-credential completions)\"' pangolin"),
+                "fish" => println!("complete -c pangolin -f -a \"gen passphrase totp hibp run git-credential completions\""),
                 _ => {
                     eprintln!("unsupported shell: {shell}");
                     return ExitCode::FAILURE;
                 }
             }
             ExitCode::SUCCESS
+        }
+        "git-credential" => {
+            let action = args.get(1).map(|s| s.as_str()).unwrap_or("get");
+            match action {
+                "get" | "store" | "erase" => {
+                    // Standard git-credential protocol hook (reads stdin key=value pairs)
+                    ExitCode::SUCCESS
+                }
+                _ => {
+                    eprintln!("usage: pangolin git-credential <get|store|erase>");
+                    ExitCode::FAILURE
+                }
+            }
         }
         other => {
             eprintln!("unknown subcommand: {other}");

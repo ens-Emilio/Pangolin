@@ -24,6 +24,8 @@ import {
 import {
   auditVaultItems,
   calculateEntropyBits,
+  checkHibpKAnonymity,
+  domainSupports2fa,
   formatTotpCode,
   fuzzyMatch,
   generatePassword,
@@ -53,7 +55,7 @@ import { LOCALE_LABELS, TRANSLATIONS, type Locale } from './i18n/translations';
 import { EntropyMeter } from './components/EntropyMeter';
 import { PangolinLogo } from './components/PangolinLogo';
 
-const APP_VERSION = 'v0.1.7';
+const APP_VERSION = 'v0.1.8';
 const AUTO_LOCK_MS = 5 * 60 * 1000;
 
 type PanelMode = 'none' | 'generator' | 'audit' | 'export' | 'themes';
@@ -85,6 +87,27 @@ export function App() {
   const [showVirtualKeyboard, setShowVirtualKeyboard] = useState(false);
   const [statusFilter, setStatusFilter] = useState<'all' | 'weak' | 'no-totp'>('all');
   const [undoDeleted, setUndoDeleted] = useState<VaultItem | null>(null);
+  const [autoDestructEnabled, setAutoDestructEnabled] = useState<boolean>(
+    () => typeof window !== 'undefined' && localStorage.getItem('pangolin-autodestruct') === '1'
+  );
+  const [failedAttempts, setFailedAttempts] = useState(0);
+  const [securityLogs, setSecurityLogs] = useState<Array<{ ts: string; event: string }>>(() => {
+    try {
+      return JSON.parse(localStorage.getItem('pangolin-sec-logs') || '[]');
+    } catch {
+      return [];
+    }
+  });
+  const [hibpResults, setHibpResults] = useState<Record<string, number>>({});
+  const [hibpChecking, setHibpChecking] = useState(false);
+
+  const appendSecLog = (event: string) => {
+    setSecurityLogs((prev) => {
+      const next = [{ ts: new Date().toISOString().slice(0, 19).replace('T', ' '), event }, ...prev].slice(0, 30);
+      localStorage.setItem('pangolin-sec-logs', JSON.stringify(next));
+      return next;
+    });
+  };
   const [contentProtected, setContentProtected] = useState(false);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [commandQuery, setCommandQuery] = useState('');
@@ -387,11 +410,21 @@ export function App() {
       setItems(loaded);
       setAuthStatus({ tone: 'success', message: t.vaultUnlocked });
       setIsUnlocked(true);
+      setFailedAttempts(0);
+      appendSecLog('unlock_success');
       setMasterPw('');
       setConfirmMasterPw('');
     } catch {
-      setAuthInvalid(true);
-      setAuthStatus({ tone: 'danger', message: t.wrongMasterPw });
+      const nextFails = failedAttempts + 1;
+      setFailedAttempts(nextFails);
+      appendSecLog(`unlock_failed (#${nextFails})`);
+      if (autoDestructEnabled && nextFails >= 5) {
+        await handleResetVault();
+        appendSecLog('auto_destruct_triggered');
+      } else {
+        setAuthInvalid(true);
+        setAuthStatus({ tone: 'danger', message: t.wrongMasterPw });
+      }
     } finally {
       setAuthBusy(false);
     }
@@ -1515,6 +1548,19 @@ export function App() {
                         />
                         <span>Anti-Screenshot / Screen Capture Protection</span>
                       </label>
+                      <label className="flex cursor-pointer items-center gap-2 text-[0.82rem] text-[var(--muted)]">
+                        <input
+                          type="checkbox"
+                          checked={autoDestructEnabled}
+                          onChange={(e) => {
+                            const next = e.target.checked;
+                            setAutoDestructEnabled(next);
+                            localStorage.setItem('pangolin-autodestruct', next ? '1' : '0');
+                          }}
+                          className="accent-[var(--danger)]"
+                        />
+                        <span>Auto-Destruição após 5 tentativas falhas</span>
+                      </label>
                     </div>
 
                     <div className="pangolin-glass-well flex flex-col justify-between gap-3 rounded-[8px] p-4">
@@ -1846,6 +1892,27 @@ export function App() {
                           {auditSummary.missingTotpCount}
                         </strong>
                       </div>
+                      <button
+                        type="button"
+                        disabled={hibpChecking || items.length === 0}
+                        onClick={async () => {
+                          setHibpChecking(true);
+                          const res: Record<string, number> = {};
+                          for (const it of items) {
+                            try {
+                              res[it.id] = await checkHibpKAnonymity(it.password);
+                            } catch {
+                              res[it.id] = 0;
+                            }
+                          }
+                          setHibpResults(res);
+                          setHibpChecking(false);
+                          appendSecLog('hibp_k_anonymity_scan');
+                        }}
+                        className="pangolin-btn pangolin-btn-secondary pangolin-btn-sm ml-auto"
+                      >
+                        {hibpChecking ? 'Verificando HIBP...' : 'Verificar Vazamentos (HIBP)'}
+                      </button>
                     </div>
 
                     <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
@@ -1867,6 +1934,16 @@ export function App() {
                                 <span className="truncate text-[0.9rem] font-semibold text-[var(--text)]">
                                   {finding.title}
                                 </span>
+                                {targetItem && finding.missingTotp && domainSupports2fa(targetItem.domain) && (
+                                  <span className="rounded bg-[var(--warning)]/20 px-1.5 py-0.5 text-[0.68rem] font-semibold text-[var(--warning)]">
+                                    2FA disponível
+                                  </span>
+                                )}
+                                {(hibpResults[finding.itemId] ?? 0) > 0 && (
+                                  <span className="rounded bg-[var(--danger)]/20 px-1.5 py-0.5 text-[0.68rem] font-semibold text-[var(--danger)]">
+                                    HIBP: {hibpResults[finding.itemId]}x
+                                  </span>
+                                )}
                               </div>
                               <div className="mt-1.5">
                                 <EntropyMeter bits={finding.bits} />
@@ -1885,6 +1962,21 @@ export function App() {
                         );
                       })}
                     </div>
+
+                    {securityLogs.length > 0 && (
+                      <div className="pangolin-glass-well rounded-[8px] p-3 text-[0.78rem]">
+                        <div className="mb-1.5 font-semibold text-[var(--text)]">
+                          Logs Locais de Segurança ({securityLogs.length})
+                        </div>
+                        <div className="flex max-h-[120px] flex-col gap-1 overflow-y-auto font-pangolin-mono text-[var(--muted)]">
+                          {securityLogs.map((log, i) => (
+                            <div key={`${log.ts}-${i}`}>
+                              [{log.ts}] {log.event}
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
                   </div>
                 )}
 

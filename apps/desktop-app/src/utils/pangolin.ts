@@ -124,6 +124,46 @@ export function fuzzyMatch(query: string, text: string): boolean {
   return qi === q.length;
 }
 
+const KNOWN_2FA_DOMAINS = new Set([
+  'github.com',
+  'gitlab.com',
+  'google.com',
+  'aws.amazon.com',
+  'cloudflare.com',
+  'stripe.com',
+  'discord.com',
+  'npmjs.com',
+  'digitalocean.com',
+  'vercel.com',
+  'microsoft.com',
+  'apple.com',
+]);
+
+export function domainSupports2fa(domain: string): boolean {
+  const host = extractHostname(domain);
+  return KNOWN_2FA_DOMAINS.has(host);
+}
+
+export async function checkHibpKAnonymity(password: string): Promise<number> {
+  const data = new TextEncoder().encode(password);
+  const hashBuf = await crypto.subtle.digest('SHA-1', data);
+  const hex = Array.from(new Uint8Array(hashBuf))
+    .map((b) => b.toString(16).padStart(2, '0').toUpperCase())
+    .join('');
+  const prefix = hex.slice(0, 5);
+  const suffix = hex.slice(5);
+  const res = await fetch(`https://api.pwnedpasswords.com/range/${prefix}`);
+  if (!res.ok) return 0;
+  const text = await res.text();
+  for (const line of text.split('\n')) {
+    const [h, countStr] = line.trim().split(':');
+    if (h === suffix) {
+      return Number(countStr) || 1;
+    }
+  }
+  return 0;
+}
+
 function getRandomInt(max: number): number {
   if (max <= 0) return 0;
   if (typeof globalThis.crypto !== 'undefined' && typeof globalThis.crypto.getRandomValues === 'function') {
