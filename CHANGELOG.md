@@ -3,6 +3,12 @@
 Todas as mudanças notáveis neste projeto serão documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [0.1.25] - 2026-11-29
+
+### Adicionado
+- **Protocolo IPC local (`crates/vault-daemon/src/ipc.rs`)** para automações locais (#84) e estrutura de **SSH Agent (`SshAgentIdentity`)** (#77).
+- **Ponte Native Messaging (`syncSessionWithDaemon`)** na extensão de navegador (#63).
+
 ## [0.1.24] - 2026-11-29
 
 ### Adicionado

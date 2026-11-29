@@ -162,3 +162,16 @@ export function updateExtensionBadge(matchCount: number, tabId?: number): void {
     chrome.action.setBadgeBackgroundColor({ color: '#000000', tabId });
   }
 }
+
+// Feature #63: Native Messaging bridge to sync session with vault-daemon
+export function syncSessionWithDaemon(action: 'status' | 'lock'): Promise<unknown> {
+  return new Promise((resolve) => {
+    if (typeof chrome !== 'undefined' && chrome.runtime?.sendNativeMessage) {
+      chrome.runtime.sendNativeMessage('org.pangolin.vault.daemon', { cmd: action }, (resp) => {
+        resolve(resp ?? { ok: false });
+      });
+    } else {
+      resolve({ ok: false, reason: 'native_messaging_unavailable' });
+    }
+  });
+}
