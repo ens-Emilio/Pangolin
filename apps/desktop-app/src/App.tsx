@@ -55,7 +55,7 @@ import { LOCALE_LABELS, TRANSLATIONS, type Locale } from './i18n/translations';
 import { EntropyMeter } from './components/EntropyMeter';
 import { PangolinLogo } from './components/PangolinLogo';
 
-const APP_VERSION = 'v0.1.10';
+const APP_VERSION = 'v0.1.12';
 const AUTO_LOCK_MS = 5 * 60 * 1000;
 
 type PanelMode = 'none' | 'generator' | 'audit' | 'export' | 'themes';
@@ -141,6 +141,15 @@ export function App() {
     }
   });
   const [showTrash, setShowTrash] = useState(false);
+  const [duressHash, setDuressHash] = useState<string>(
+    () => (typeof window !== 'undefined' ? localStorage.getItem('pangolin-duress-hash') || '' : '')
+  );
+  const [newDuressInput, setNewDuressInput] = useState('');
+  const [lockOnHide, setLockOnHide] = useState<boolean>(
+    () => typeof window !== 'undefined' && localStorage.getItem('pangolin-lock-hide') === '1'
+  );
+  const [sendSecretInput, setSendSecretInput] = useState('');
+  const [sendGeneratedLink, setSendGeneratedLink] = useState('');
 
   const appendSecLog = (event: string) => {
     setSecurityLogs((prev) => {
@@ -363,11 +372,18 @@ export function App() {
 
     const events = ['mousemove', 'keydown', 'mousedown', 'touchstart'];
     events.forEach((ev) => window.addEventListener(ev, resetTimer, { passive: true }));
+    const onVisChange = () => {
+      if (lockOnHide && document.hidden) {
+        void lockVault(t.vaultLockedAuto);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisChange);
     return () => {
       window.clearTimeout(timer);
       events.forEach((ev) => window.removeEventListener(ev, resetTimer));
+      document.removeEventListener('visibilitychange', onVisChange);
     };
-  }, [isUnlocked, t.vaultLockedAuto]);
+  }, [isUnlocked, t.vaultLockedAuto, lockOnHide]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -442,6 +458,23 @@ export function App() {
     setAuthStatus({ tone: 'warning', message: t.derivingKey });
 
     try {
+      // Feature #6: Check Duress Password first — opens empty decoy vault
+      if (duressHash && vaultInitialized) {
+        const dBuf = await crypto.subtle.digest(
+          'SHA-256',
+          new TextEncoder().encode(`pangolin-duress:${masterPw}`)
+        );
+        const dHex = Array.from(new Uint8Array(dBuf))
+          .map((b) => b.toString(16).padStart(2, '0'))
+          .join('');
+        if (dHex === duressHash) {
+          setItems([]);
+          setIsUnlocked(true);
+          setMasterPw('');
+          setAuthBusy(false);
+          return;
+        }
+      }
       const effectivePw = keyfileHash ? `${masterPw}::kf:${keyfileHash}` : masterPw;
       const result = await unlockOrCreateVault(effectivePw);
       if (result.created && result.recoveryKey) {
@@ -1801,6 +1834,48 @@ export function App() {
                         />
                         <span>Auto-Destruição após 5 tentativas falhas</span>
                       </label>
+                      <label className="flex cursor-pointer items-center gap-2 text-[0.82rem] text-[var(--muted)]">
+                        <input
+                          type="checkbox"
+                          checked={lockOnHide}
+                          onChange={(e) => {
+                            const next = e.target.checked;
+                            setLockOnHide(next);
+                            localStorage.setItem('pangolin-lock-hide', next ? '1' : '0');
+                          }}
+                          className="accent-[var(--primary)]"
+                        />
+                        <span>Bloquear ao ocultar/suspender janela</span>
+                      </label>
+                      <div className="flex items-center gap-2 pt-1">
+                        <input
+                          type="password"
+                          value={newDuressInput}
+                          onChange={(e) => setNewDuressInput(e.target.value)}
+                          placeholder={duressHash ? 'Duress Password ativa (alterar)' : 'Senha de Coação (Cofre Oculto)'}
+                          className="pangolin-input flex-1 py-1 text-[0.8rem]"
+                        />
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            if (newDuressInput.length < 4) return;
+                            const buf = await crypto.subtle.digest(
+                              'SHA-256',
+                              new TextEncoder().encode(`pangolin-duress:${newDuressInput}`)
+                            );
+                            const hex = Array.from(new Uint8Array(buf))
+                              .map((b) => b.toString(16).padStart(2, '0'))
+                              .join('');
+                            localStorage.setItem('pangolin-duress-hash', hex);
+                            setDuressHash(hex);
+                            setNewDuressInput('');
+                            appendSecLog('duress_password_configured');
+                          }}
+                          className="pangolin-btn pangolin-btn-secondary pangolin-btn-sm"
+                        >
+                          Salvar Coação
+                        </button>
+                      </div>
                       <div className="flex items-center gap-2 border-t border-[var(--border-subtle)] pt-2">
                         <input
                           type="password"
@@ -2316,6 +2391,47 @@ export function App() {
                       </label>
                       {csvImportMsg && (
                         <span className="text-[0.8rem] text-[var(--success)]">{csvImportMsg}</span>
+                      )}
+                    </div>
+                    <div className="pangolin-glass-well mt-2 flex flex-col gap-2 rounded-[8px] p-3">
+                      <strong className="text-[0.85rem] text-[var(--text)]">
+                        Pangolin Send (Link Efêmero E2E)
+                      </strong>
+                      <div className="flex flex-wrap gap-2">
+                        <input
+                          type="text"
+                          value={sendSecretInput}
+                          onChange={(e) => setSendSecretInput(e.target.value)}
+                          placeholder="Segredo para compartilhar com criptografia #key..."
+                          className="pangolin-input flex-1 py-1 text-[0.82rem]"
+                        />
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            if (!sendSecretInput.trim()) return;
+                            const keyBytes = crypto.getRandomValues(new Uint8Array(32));
+                            const iv = crypto.getRandomValues(new Uint8Array(12));
+                            const cryptoKey = await crypto.subtle.importKey('raw', keyBytes, 'AES-GCM', false, ['encrypt']);
+                            const ct = await crypto.subtle.encrypt(
+                              { name: 'AES-GCM', iv },
+                              cryptoKey,
+                              new TextEncoder().encode(sendSecretInput)
+                            );
+                            const b64 = (arr: Uint8Array) => btoa(String.fromCharCode(...arr));
+                            const link = `pangolin://send/${b64(iv)}.${b64(new Uint8Array(ct))}#key=${b64(keyBytes)}`;
+                            setSendGeneratedLink(link);
+                            setSendSecretInput('');
+                            appendSecLog('pangolin_send_created');
+                          }}
+                          className="pangolin-btn pangolin-btn-primary pangolin-btn-sm"
+                        >
+                          Gerar Send E2E
+                        </button>
+                      </div>
+                      {sendGeneratedLink && (
+                        <code className="font-pangolin-mono break-all rounded bg-[var(--bg)] p-2 text-[0.75rem] text-[var(--text)]">
+                          {sendGeneratedLink}
+                        </code>
                       )}
                     </div>
                   </div>

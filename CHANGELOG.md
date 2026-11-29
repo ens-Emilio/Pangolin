@@ -3,6 +3,13 @@
 Todas as mudanças notáveis neste projeto serão documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [0.1.12] - 2026-11-29
+
+### Adicionado
+- **Duress Password (Cofre Oculto)** na UI desktop: senha de coação que abre um cofre vazio inofensivo sem expor os dados reais (#6).
+- **Bloqueio automático ao ocultar/suspender a janela** (`visibilitychange`) configurável na UI (#13).
+- **Pangolin Send UI** no painel Exportar: criptografia local AES-256-GCM com chave no fragmento `#key=` (#88).
+
 ## [0.1.11] - 2026-11-29
 
 ### Adicionado
