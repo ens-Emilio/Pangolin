@@ -7,6 +7,7 @@ on:
 
 permissions:
   contents: write
+  id-token: write
 
 jobs:
   build-desktop:
@@ -47,7 +48,20 @@ jobs:
           releaseName: 'Pangolin ${{ github.ref_name }}'
           releaseDraft: false
           prerelease: false
-      - name: Generate SHA-256 Checksums
+      - name: Install Cosign
         if: matrix.platform == 'ubuntu-22.04'
+        uses: sigstore/cosign-installer@v3
+      - name: Generate SHA-256 Checksums & Cosign / PGP Signatures
+        if: matrix.platform == 'ubuntu-22.04'
+        env:
+          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
         run: |
-          sha256sum apps/desktop-app/src-tauri/target/release/bundle/**/* 2>/dev/null || true
+          sha256sum apps/desktop-app/src-tauri/target/release/bundle/**/* > SHA256SUMS.txt 2>/dev/null || true
+          if [ -s SHA256SUMS.txt ]; then
+            cosign sign-blob --yes --output-signature SHA256SUMS.txt.sig --output-certificate SHA256SUMS.txt.pem SHA256SUMS.txt || true
+            if [ -n "$GPG_PRIVATE_KEY" ]; then
+              echo "$GPG_PRIVATE_KEY" | gpg --batch --import
+              echo "$GPG_PASSPHRASE" | gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 --armor --detach-sign SHA256SUMS.txt
+            fi
+          fi

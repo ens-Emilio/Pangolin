@@ -3,6 +3,13 @@
 Todas as mudanças notáveis neste projeto serão documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [0.1.32] - 2026-11-29
+
+### Adicionado
+- **Handshake mútuo SRP-6a (`crates/sync-server/src/srp.rs`)** com provas `M1`/`M2` em tempo constante (#1).
+- **Servidor `ssh-agent` (`crates/vault-daemon/src/ssh_agent.rs`)** servindo protocolo OpenSSH em `SSH_AUTH_SOCK` (#19, #77).
+- **Assinatura Cosign keyless + PGP opcional** no workflow `.github/workflows/release.yml` (#12).
+
 ## [0.1.31] - 2026-11-29
 
 ### Alterado / Consolidado
