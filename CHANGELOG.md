@@ -3,6 +3,12 @@
 Todas as mudanças notáveis neste projeto serão documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [0.1.20] - 2026-11-29
+
+### Adicionado
+- **Backup local com rotação (`create_rotated_backup`)** no backend Tauri mantendo os últimos N snapshots criptografados (#69).
+- **Resolução de conflitos de sincronização (`resolveSyncConflict`)** (#68).
+
 ## [0.1.19] - 2026-11-29
 
 ### Adicionado

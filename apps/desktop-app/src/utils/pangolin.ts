@@ -380,3 +380,14 @@ export function buildEncryptedExportPayload(items: VaultItem[]): string {
   };
   return JSON.stringify(payload, null, 2);
 }
+
+// Feature #68: Sync conflict resolution helper (local vs server)
+export function resolveSyncConflict<T extends { updatedAt: string }>(
+  localItem: T,
+  serverItem: T,
+  strategy: 'local' | 'server' | 'newest' = 'newest'
+): T {
+  if (strategy === 'local') return localItem;
+  if (strategy === 'server') return serverItem;
+  return new Date(localItem.updatedAt) >= new Date(serverItem.updatedAt) ? localItem : serverItem;
+}

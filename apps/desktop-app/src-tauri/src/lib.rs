@@ -492,6 +492,40 @@ fn vault_health_score_cmd(
 }
 
 #[tauri::command]
+fn create_rotated_backup(
+    max_backups: Option<usize>,
+    state: State<'_, DesktopVaultState>,
+) -> Result<String, String> {
+    let st = state.inner.lock().unwrap();
+    let src = st.storage_path.as_ref().ok_or("no storage path")?;
+    if !src.exists() {
+        return Err("vault file not found".into());
+    }
+    let backup_dir = src
+        .parent()
+        .ok_or("invalid path")?
+        .join("backups");
+    fs::create_dir_all(&backup_dir).map_err(|e| e.to_string())?;
+    let ts = Utc::now().format("%Y%m%dT%H%M%SZ");
+    let dst = backup_dir.join(format!("vault-{ts}.pangolin.json"));
+    fs::copy(src, &dst).map_err(|e| e.to_string())?;
+
+    let keep = max_backups.unwrap_or(5).max(1);
+    let mut entries: Vec<PathBuf> = fs::read_dir(&backup_dir)
+        .map_err(|e| e.to_string())?
+        .filter_map(|e| e.ok().map(|d| d.path()))
+        .collect();
+    entries.sort();
+    while entries.len() > keep {
+        if let Some(oldest) = entries.first().cloned() {
+            let _ = fs::remove_file(oldest);
+            entries.remove(0);
+        }
+    }
+    Ok(dst.to_string_lossy().to_string())
+}
+
+#[tauri::command]
 fn toggle_content_protection(enabled: bool, window: WebviewWindow) -> Result<(), String> {
     window
         .set_content_protected(enabled)
@@ -539,6 +573,7 @@ pub fn run() {
             import_csv_cmd,
             export_csv_cmd,
             vault_health_score_cmd,
+            create_rotated_backup,
             toggle_content_protection,
             open_devtools
         ])
