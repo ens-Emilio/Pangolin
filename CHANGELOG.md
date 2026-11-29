@@ -3,6 +3,14 @@
 Todas as mudanças notáveis neste projeto serão documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [0.1.36] - 2026-11-29
+
+### Adicionado
+- **Leitor de QR Code TOTP (`apps/desktop-app/src/utils/qrTotp.ts`)** via `BarcodeDetector` + parser `otpauth://` (#49).
+- **Modal de Resolução Visual de Conflitos (`ConflictResolverModal.tsx`)** comparando versão local vs servidor lado a lado (#68).
+- **Atalhos remapeáveis (`apps/desktop-app/src/utils/hotkeys.ts`)** com persistência em `localStorage` (#99).
+- **7 idiomas na UI (`PT / EN / ES / FR / DE / JA / ZH`)** consolidados e verificados (#100).
+
 ## [0.1.35] - 2026-11-29
 
 ### Adicionado
