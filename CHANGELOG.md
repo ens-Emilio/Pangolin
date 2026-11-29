@@ -3,6 +3,12 @@
 Todas as mudanças notáveis neste projeto serão documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [0.1.27] - 2026-11-29
+
+### Adicionado
+- **Exportadores Kubernetes (`pangolin export-k8s`) e Terraform (`pangolin export-tfvars`)** no `pangolin-cli` (#81).
+- Verificação completa (`pnpm build` + `cargo test --workspace`) consolidando as releases `v0.1.23` a `v0.1.27`.
+
 ## [0.1.26] - 2026-11-29
 
 ### Adicionado

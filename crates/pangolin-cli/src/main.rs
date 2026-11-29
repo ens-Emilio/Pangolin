@@ -159,6 +159,21 @@ fn main() -> ExitCode {
                 }
             }
         }
+        "export-k8s" => {
+            let name = args.get(1).map(|s| s.as_str()).unwrap_or("pangolin-secret");
+            let key = args.get(2).map(|s| s.as_str()).unwrap_or("SECRET");
+            let val = args.get(3).map(|s| s.as_str()).unwrap_or("");
+            println!(
+                "apiVersion: v1\nkind: Secret\nmetadata:\n  name: {name}\ntype: Opaque\nstringData:\n  {key}: \"{val}\""
+            );
+            ExitCode::SUCCESS
+        }
+        "export-tfvars" => {
+            let key = args.get(1).map(|s| s.as_str()).unwrap_or("secret");
+            let val = args.get(2).map(|s| s.as_str()).unwrap_or("");
+            println!("{}", serde_json::json!({ key: val }));
+            ExitCode::SUCCESS
+        }
         other => {
             eprintln!("unknown subcommand: {other}");
             print_help();

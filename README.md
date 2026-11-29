@@ -1,4 +1,4 @@
-# Pangolin — Zero-Knowledge Password Manager (`v0.1.22`)
+# Pangolin — Zero-Knowledge Password Manager (`v0.1.27`)
 
 **Português (BR)** · [English](README.en.md) · [Español](README.es.md)
 
