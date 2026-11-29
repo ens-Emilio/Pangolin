@@ -95,6 +95,21 @@ export interface Translations {
   requiredFieldsError: string;
   credentialSaved: string;
   credentialUpdated: string;
+  confirmMasterPassword: string;
+  confirmMasterPasswordPlaceholder: string;
+  passwordMismatch: string;
+  createVaultHeading: string;
+  createVaultDesc: string;
+  changeMasterPwTitle: string;
+  currentMasterPwLabel: string;
+  changeMasterPwBtn: string;
+  changeMasterPwSuccess: string;
+  changeMasterPwError: string;
+  resetVaultTitle: string;
+  resetVaultDesc: string;
+  resetVaultBtn: string;
+  resetVaultConfirmBtn: string;
+  resetVaultDone: string;
 }
 
 export const TRANSLATIONS: Record<Locale, Translations> = {
@@ -187,6 +202,21 @@ export const TRANSLATIONS: Record<Locale, Translations> = {
     requiredFieldsError: 'Preencha os campos obrigatórios destacados em vermelho.',
     credentialSaved: 'Credencial salva no cofre.',
     credentialUpdated: 'Credencial atualizada com sucesso.',
+    confirmMasterPassword: 'Confirmar Senha Mestre',
+    confirmMasterPasswordPlaceholder: 'Repita sua senha mestre',
+    passwordMismatch: 'As senhas mestres não coincidem.',
+    createVaultHeading: 'Criar Novo Cofre',
+    createVaultDesc: 'Primeiro acesso detectado. Defina sua senha mestre local (ela nunca sai do dispositivo).',
+    changeMasterPwTitle: 'Alterar Senha Mestre',
+    currentMasterPwLabel: 'Senha Mestre Atual',
+    changeMasterPwBtn: 'Atualizar Senha Mestre',
+    changeMasterPwSuccess: 'Senha mestre alterada com sucesso.',
+    changeMasterPwError: 'Senha atual incorreta ou nova senha inválida.',
+    resetVaultTitle: 'Resetar Cofre (Apagar Dados Locais)',
+    resetVaultDesc: 'Remove permanentemente o arquivo criptografado local para criar um cofre do zero.',
+    resetVaultBtn: 'Resetar Cofre',
+    resetVaultConfirmBtn: 'Confirmar Reset Permanente',
+    resetVaultDone: 'Cofre resetado. Defina uma nova senha mestre para começar.',
   },
   en: {
     subtitle: 'Zero-Knowledge · Local Encryption',
@@ -277,6 +307,21 @@ export const TRANSLATIONS: Record<Locale, Translations> = {
     requiredFieldsError: 'Please fill in the required fields highlighted in red.',
     credentialSaved: 'Credential saved to vault.',
     credentialUpdated: 'Credential updated successfully.',
+    confirmMasterPassword: 'Confirm Master Password',
+    confirmMasterPasswordPlaceholder: 'Repeat your master password',
+    passwordMismatch: 'Master passwords do not match.',
+    createVaultHeading: 'Create New Vault',
+    createVaultDesc: 'First launch detected. Set your local master password (it never leaves your device).',
+    changeMasterPwTitle: 'Change Master Password',
+    currentMasterPwLabel: 'Current Master Password',
+    changeMasterPwBtn: 'Update Master Password',
+    changeMasterPwSuccess: 'Master password updated successfully.',
+    changeMasterPwError: 'Current password is incorrect or new password is invalid.',
+    resetVaultTitle: 'Reset Vault (Erase Local Data)',
+    resetVaultDesc: 'Permanently deletes the local encrypted vault file to start fresh.',
+    resetVaultBtn: 'Reset Vault',
+    resetVaultConfirmBtn: 'Confirm Permanent Reset',
+    resetVaultDone: 'Vault reset. Set a new master password to start.',
   },
   es: {
     subtitle: 'Zero-Knowledge · Cifrado Local',
@@ -367,5 +412,20 @@ export const TRANSLATIONS: Record<Locale, Translations> = {
     requiredFieldsError: 'Completa los campos obligatorios resaltados en rojo.',
     credentialSaved: 'Credencial guardada en la bóveda.',
     credentialUpdated: 'Credencial actualizada correctamente.',
+    confirmMasterPassword: 'Confirmar Contraseña Maestra',
+    confirmMasterPasswordPlaceholder: 'Repite tu contraseña maestra',
+    passwordMismatch: 'Las contraseñas maestras no coinciden.',
+    createVaultHeading: 'Crear Nueva Bóveda',
+    createVaultDesc: 'Primer inicio detectado. Define tu contraseña maestra local (nunca sale del dispositivo).',
+    changeMasterPwTitle: 'Cambiar Contraseña Maestra',
+    currentMasterPwLabel: 'Contraseña Maestra Actual',
+    changeMasterPwBtn: 'Actualizar Contraseña Maestra',
+    changeMasterPwSuccess: 'Contraseña maestra actualizada correctamente.',
+    changeMasterPwError: 'Contraseña actual incorrecta o nueva contraseña inválida.',
+    resetVaultTitle: 'Restablecer Bóveda (Borrar Datos Locales)',
+    resetVaultDesc: 'Elimina permanentemente el archivo cifrado local para empezar de cero.',
+    resetVaultBtn: 'Restablecer Bóveda',
+    resetVaultConfirmBtn: 'Confirmar Borrado Permanente',
+    resetVaultDone: 'Bóveda restablecida. Define una nueva contraseña maestra para comenzar.',
   },
 };

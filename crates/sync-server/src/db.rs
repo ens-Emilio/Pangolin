@@ -97,6 +97,42 @@ impl Database {
                 created_at TEXT NOT NULL,
                 FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
             );
+
+            CREATE TABLE IF NOT EXISTS pangolin_sends (
+                id TEXT PRIMARY KEY,
+                owner_id TEXT NOT NULL,
+                nonce_b64 TEXT NOT NULL,
+                ciphertext_b64 TEXT NOT NULL,
+                expires_at INTEGER NOT NULL,
+                remaining_views INTEGER NOT NULL,
+                created_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS user_devices (
+                id TEXT PRIMARY KEY,
+                user_id TEXT NOT NULL,
+                device_name TEXT NOT NULL,
+                platform TEXT NOT NULL,
+                last_seen TEXT NOT NULL,
+                revoked INTEGER NOT NULL DEFAULT 0,
+                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+            );
+
+            CREATE TABLE IF NOT EXISTS teams (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                owner_id TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS emergency_access (
+                id TEXT PRIMARY KEY,
+                grantor_id TEXT NOT NULL,
+                grantee_email TEXT NOT NULL,
+                wait_hours INTEGER NOT NULL DEFAULT 48,
+                status TEXT NOT NULL DEFAULT 'idle',
+                created_at TEXT NOT NULL
+            );
             ",
         )?;
         Ok(Self {

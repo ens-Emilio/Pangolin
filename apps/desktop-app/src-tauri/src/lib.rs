@@ -234,6 +234,59 @@ fn lock_vault_cmd(state: State<'_, DesktopVaultState>) {
 }
 
 #[tauri::command]
+fn change_master_password(
+    mut current_master_password: String,
+    mut new_master_password: String,
+    state: State<'_, DesktopVaultState>,
+) -> Result<bool, String> {
+    let mut st = state.inner.lock().unwrap();
+    let salt_b64 = st.salt_b64.as_ref().ok_or("vault not initialized")?;
+    let wrapped = st
+        .wrapped_vault_key
+        .as_ref()
+        .ok_or("vault not initialized")?;
+    let salt = B64.decode(salt_b64).map_err(|e| e.to_string())?;
+
+    let current_bundle = derive_key_bundle(current_master_password.as_bytes(), &salt, st.kdf_params);
+    current_master_password.zeroize();
+    let current_bundle = current_bundle.map_err(|e| e.to_string())?;
+    let vk = VaultKey::unwrap(wrapped, &current_bundle.master_encryption_key)
+        .map_err(|_| "invalid current master password".to_string())?;
+
+    let new_salt = generate_salt();
+    let params = KdfParams::desktop_default();
+    let new_bundle = derive_key_bundle(new_master_password.as_bytes(), &new_salt, params);
+    new_master_password.zeroize();
+    let new_bundle = new_bundle.map_err(|e| e.to_string())?;
+    let new_wrapped = vk
+        .wrap(&new_bundle.master_encryption_key)
+        .map_err(|e| e.to_string())?;
+
+    st.salt_b64 = Some(B64.encode(new_salt));
+    st.kdf_params = params;
+    st.wrapped_vault_key = Some(new_wrapped);
+    st.vault_key = Some(vk);
+    st.persist()?;
+    Ok(true)
+}
+
+#[tauri::command]
+fn reset_vault(state: State<'_, DesktopVaultState>) -> Result<(), String> {
+    let mut st = state.inner.lock().unwrap();
+    if let Some(path) = &st.storage_path {
+        if path.exists() {
+            fs::remove_file(path).map_err(|e| e.to_string())?;
+        }
+    }
+    st.salt_b64 = None;
+    st.wrapped_vault_key = None;
+    st.recovery_wrapped_vault_key = None;
+    st.vault_key = None;
+    st.encrypted_items.clear();
+    Ok(())
+}
+
+#[tauri::command]
 fn list_items(state: State<'_, DesktopVaultState>) -> Result<Vec<VaultItem>, String> {
     let st = state.inner.lock().unwrap();
     let vk = st.vault_key.as_ref().ok_or("vault is locked")?;
@@ -397,6 +450,55 @@ fn export_encrypted_vault(
 }
 
 #[tauri::command]
+fn import_csv_cmd(csv: String, state: State<'_, DesktopVaultState>) -> Result<usize, String> {
+    let mut st = state.inner.lock().unwrap();
+    let vk = st.vault_key.clone().ok_or("vault is locked")?;
+    let imported = vault_core::advanced::import_csv_logins(&csv);
+    let count = imported.len();
+    for item in imported {
+        let enc = EncryptedItem::encrypt(&item, &vk).map_err(|e| e.to_string())?;
+        st.encrypted_items.push(enc);
+    }
+    st.persist()?;
+    Ok(count)
+}
+
+#[tauri::command]
+fn export_csv_cmd(state: State<'_, DesktopVaultState>) -> Result<String, String> {
+    let st = state.inner.lock().unwrap();
+    let vk = st.vault_key.as_ref().ok_or("vault is locked")?;
+    let items: Vec<VaultItem> = st
+        .encrypted_items
+        .iter()
+        .filter(|e| !e.deleted)
+        .filter_map(|e| e.decrypt(vk).ok())
+        .collect();
+    Ok(vault_core::advanced::export_csv_logins(&items))
+}
+
+#[tauri::command]
+fn vault_health_score_cmd(
+    state: State<'_, DesktopVaultState>,
+) -> Result<vault_core::advanced::VaultHealthScore, String> {
+    let st = state.inner.lock().unwrap();
+    let vk = st.vault_key.as_ref().ok_or("vault is locked")?;
+    let items: Vec<VaultItem> = st
+        .encrypted_items
+        .iter()
+        .filter(|e| !e.deleted)
+        .filter_map(|e| e.decrypt(vk).ok())
+        .collect();
+    Ok(vault_core::advanced::compute_vault_health_score(&items))
+}
+
+#[tauri::command]
+fn toggle_content_protection(enabled: bool, window: WebviewWindow) -> Result<(), String> {
+    window
+        .set_content_protected(enabled)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 fn open_devtools(window: WebviewWindow) {
     #[cfg(debug_assertions)]
     window.open_devtools();
@@ -422,6 +524,8 @@ pub fn run() {
             create_vault,
             unlock_vault,
             unlock_with_recovery_key,
+            change_master_password,
+            reset_vault,
             lock_vault_cmd,
             list_items,
             add_login_item,
@@ -432,6 +536,10 @@ pub fn run() {
             compute_totp_cmd,
             audit_vault,
             export_encrypted_vault,
+            import_csv_cmd,
+            export_csv_cmd,
+            vault_health_score_cmd,
+            toggle_content_protection,
             open_devtools
         ])
         .run(tauri::generate_context!())

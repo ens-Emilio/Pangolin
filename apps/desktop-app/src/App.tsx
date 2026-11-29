@@ -28,12 +28,15 @@ import {
 } from './utils/pangolin';
 import {
   addLoginItem,
+  changeMasterPassword,
   computeTotpCode,
   deleteVaultItem,
   exportEncryptedVaultJson,
   generateStrongPassword,
+  getVaultStatus,
   listVaultItems,
   lockVaultBackend,
+  resetVaultBackend,
   unlockOrCreateVault,
   unlockWithRecoveryKey,
   updateLoginItem,
@@ -60,9 +63,11 @@ export function App() {
     return saved === 'white' ? 'white' : 'black';
   });
 
+  const [vaultInitialized, setVaultInitialized] = useState<boolean>(true);
   const [isUnlocked, setIsUnlocked] = useState(false);
   const [items, setItems] = useState<VaultItem[]>([]);
   const [masterPw, setMasterPw] = useState('');
+  const [confirmMasterPw, setConfirmMasterPw] = useState('');
   const [showMasterPw, setShowMasterPw] = useState(false);
   const [authInvalid, setAuthInvalid] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
@@ -70,6 +75,10 @@ export function App() {
   const [recoveryInput, setRecoveryInput] = useState('');
   const [newRecoveryPw, setNewRecoveryPw] = useState('');
   const [newVaultRecoveryKey, setNewVaultRecoveryKey] = useState<string | null>(null);
+  const [confirmResetVault, setConfirmResetVault] = useState(false);
+  const [currentPwInput, setCurrentPwInput] = useState('');
+  const [nextPwInput, setNextPwInput] = useState('');
+  const [changePwFeedback, setChangePwFeedback] = useState<{ ok: boolean; msg: string } | null>(null);
   const [authStatus, setAuthStatus] = useState<{
     tone: 'warning' | 'danger' | 'success';
     message: string;
@@ -125,6 +134,17 @@ export function App() {
   const searchInputRef = useRef<HTMLInputElement>(null);
   const masterPwInputRef = useRef<HTMLInputElement>(null);
   const panelOutputRef = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    getVaultStatus()
+      .then((status) => {
+        setVaultInitialized(status.initialized);
+        if (!status.initialized) {
+          setAuthStatus({ tone: 'warning', message: t.createVaultDesc });
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -285,6 +305,12 @@ export function App() {
       return;
     }
 
+    if (!vaultInitialized && masterPw !== confirmMasterPw) {
+      setAuthInvalid(true);
+      setAuthStatus({ tone: 'danger', message: t.passwordMismatch });
+      return;
+    }
+
     setAuthBusy(true);
     setAuthInvalid(false);
     setAuthStatus({ tone: 'warning', message: t.derivingKey });
@@ -293,18 +319,52 @@ export function App() {
       const result = await unlockOrCreateVault(masterPw);
       if (result.created && result.recoveryKey) {
         setNewVaultRecoveryKey(result.recoveryKey);
+        setVaultInitialized(true);
       }
       const loaded = await listVaultItems();
       setItems(loaded);
       setAuthStatus({ tone: 'success', message: t.vaultUnlocked });
       setIsUnlocked(true);
       setMasterPw('');
+      setConfirmMasterPw('');
     } catch {
       setAuthInvalid(true);
       setAuthStatus({ tone: 'danger', message: t.wrongMasterPw });
     } finally {
       setAuthBusy(false);
     }
+  };
+
+  const handleChangeMasterPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (currentPwInput.trim().length < 4 || nextPwInput.trim().length < 4) {
+      setChangePwFeedback({ ok: false, msg: t.changeMasterPwError });
+      return;
+    }
+    try {
+      await changeMasterPassword(currentPwInput, nextPwInput);
+      setCurrentPwInput('');
+      setNextPwInput('');
+      setChangePwFeedback({ ok: true, msg: t.changeMasterPwSuccess });
+      window.setTimeout(() => setChangePwFeedback(null), 3500);
+    } catch {
+      setChangePwFeedback({ ok: false, msg: t.changeMasterPwError });
+    }
+  };
+
+  const handleResetVault = async () => {
+    await resetVaultBackend().catch(() => {});
+    setVaultInitialized(false);
+    setIsUnlocked(false);
+    setItems([]);
+    setMasterPw('');
+    setConfirmMasterPw('');
+    setRecoveryMode(false);
+    setConfirmResetVault(false);
+    setNewVaultRecoveryKey(null);
+    setPanelMode('none');
+    setAuthInvalid(false);
+    setAuthStatus({ tone: 'warning', message: t.resetVaultDone });
   };
 
   const filteredItems = useMemo(() => {
@@ -494,7 +554,7 @@ export function App() {
                 <PangolinLogo size={32} className="text-[var(--text)]" />
                 <div>
                   <h1 className="text-[1.35rem] font-bold leading-[1.25] text-[var(--text)]">
-                    Pangolin Vault
+                    {!vaultInitialized ? t.createVaultHeading : 'Pangolin Vault'}
                   </h1>
                   <p className="text-[0.85rem] leading-[1.45] text-[var(--muted)]">{t.subtitle}</p>
                 </div>
@@ -533,6 +593,31 @@ export function App() {
                     {showMasterPw ? <EyeOff size={16} /> : <Eye size={16} />}
                   </button>
                 </div>
+                {!vaultInitialized && (
+                  <>
+                    {masterPw && (
+                      <div className="pt-1">
+                        <EntropyMeter bits={calculateEntropyBits(masterPw)} />
+                      </div>
+                    )}
+                    <label htmlFor="confirmMasterPw" className="pt-1 text-[0.85rem] font-medium text-[var(--text)]">
+                      {t.confirmMasterPassword}
+                    </label>
+                    <input
+                      id="confirmMasterPw"
+                      type={showMasterPw ? 'text' : 'password'}
+                      value={confirmMasterPw}
+                      onChange={(e) => {
+                        setConfirmMasterPw(e.target.value);
+                        if (authInvalid) setAuthInvalid(false);
+                      }}
+                      placeholder={t.confirmMasterPasswordPlaceholder}
+                      aria-invalid={authInvalid ? 'true' : 'false'}
+                      className={`pangolin-input w-full ${showMasterPw ? 'font-pangolin-mono' : ''}`}
+                      disabled={authBusy}
+                    />
+                  </>
+                )}
               </div>
             ) : (
               <div className="flex flex-col gap-2 pt-1">
@@ -590,20 +675,56 @@ export function App() {
                 className="pangolin-btn pangolin-btn-primary w-full"
               >
                 <KeyRound size={16} />
-                {authBusy ? t.unlocking : recoveryMode ? t.recoverVaultBtn : t.unlock}
+                {authBusy
+                  ? t.unlocking
+                  : !vaultInitialized
+                    ? t.createVault
+                    : recoveryMode
+                      ? t.recoverVaultBtn
+                      : t.unlock}
               </button>
             </div>
 
-            <button
-              type="button"
-              onClick={() => {
-                setRecoveryMode((m) => !m);
-                setAuthInvalid(false);
-              }}
-              className="text-center text-[0.78rem] text-[var(--muted)] hover:text-[var(--text)] hover:underline"
-            >
-              {recoveryMode ? t.backToUnlock : t.recoverWithKey}
-            </button>
+            {vaultInitialized && (
+              <div className="flex flex-col items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRecoveryMode((m) => !m);
+                    setAuthInvalid(false);
+                  }}
+                  className="text-center text-[0.78rem] text-[var(--muted)] hover:text-[var(--text)] hover:underline"
+                >
+                  {recoveryMode ? t.backToUnlock : t.recoverWithKey}
+                </button>
+                {!confirmResetVault ? (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmResetVault(true)}
+                    className="text-center text-[0.75rem] text-[var(--danger)] hover:underline"
+                  >
+                    {t.resetVaultBtn}
+                  </button>
+                ) : (
+                  <div className="flex items-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => void handleResetVault()}
+                      className="pangolin-btn pangolin-btn-danger pangolin-btn-sm"
+                    >
+                      {t.resetVaultConfirmBtn}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmResetVault(false)}
+                      className="pangolin-btn pangolin-btn-secondary pangolin-btn-sm"
+                    >
+                      {t.cancel}
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
 
             <p className="text-center text-[0.75rem] text-[var(--muted)]">{t.authFooter}</p>
           </form>
@@ -1139,6 +1260,77 @@ export function App() {
                       </div>
                       <div className="rounded-[6px] border border-dashed border-[var(--border)] px-3 py-2.5 text-center text-[0.78rem] text-[var(--muted)]">
                         {t.customThemesSlot}
+                      </div>
+                    </div>
+
+                    <form
+                      onSubmit={handleChangeMasterPassword}
+                      className="pangolin-glass-well flex flex-col gap-2.5 rounded-[8px] p-4"
+                    >
+                      <h4 className="text-[0.95rem] font-semibold text-[var(--text)]">
+                        {t.changeMasterPwTitle}
+                      </h4>
+                      <input
+                        type="password"
+                        value={currentPwInput}
+                        onChange={(e) => setCurrentPwInput(e.target.value)}
+                        placeholder={t.currentMasterPwLabel}
+                        className="pangolin-input text-[0.85rem]"
+                      />
+                      <input
+                        type="password"
+                        value={nextPwInput}
+                        onChange={(e) => setNextPwInput(e.target.value)}
+                        placeholder={t.newMasterPwLabel}
+                        className="pangolin-input text-[0.85rem]"
+                      />
+                      {changePwFeedback && (
+                        <p
+                          className="text-[0.8rem]"
+                          style={{ color: changePwFeedback.ok ? 'var(--success)' : 'var(--danger)' }}
+                        >
+                          {changePwFeedback.msg}
+                        </p>
+                      )}
+                      <button type="submit" className="pangolin-btn pangolin-btn-primary pangolin-btn-sm self-start">
+                        {t.changeMasterPwBtn}
+                      </button>
+                    </form>
+
+                    <div className="pangolin-glass-well flex flex-col justify-between gap-3 rounded-[8px] p-4">
+                      <div className="flex flex-col gap-1.5">
+                        <h4 className="text-[0.95rem] font-semibold text-[var(--danger)]">
+                          {t.resetVaultTitle}
+                        </h4>
+                        <p className="text-[0.82rem] text-[var(--muted)]">{t.resetVaultDesc}</p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        {!confirmResetVault ? (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmResetVault(true)}
+                            className="pangolin-btn pangolin-btn-danger pangolin-btn-sm"
+                          >
+                            {t.resetVaultBtn}
+                          </button>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => void handleResetVault()}
+                              className="pangolin-btn pangolin-btn-danger pangolin-btn-sm"
+                            >
+                              {t.resetVaultConfirmBtn}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmResetVault(false)}
+                              className="pangolin-btn pangolin-btn-secondary pangolin-btn-sm"
+                            >
+                              {t.cancel}
+                            </button>
+                          </>
+                        )}
                       </div>
                     </div>
                   </div>

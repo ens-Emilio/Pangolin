@@ -43,10 +43,23 @@ function mapRustItemToUi(item: RustVaultItem): VaultItem {
   };
 }
 
+export interface VaultStatus {
+  initialized: boolean;
+  has_recovery_key: boolean;
+  unlocked: boolean;
+}
+
+export async function getVaultStatus(): Promise<VaultStatus> {
+  if (!isTauriRuntime()) {
+    return { initialized: false, has_recovery_key: false, unlocked: false };
+  }
+  return invoke<VaultStatus>('vault_status');
+}
+
 export async function unlockOrCreateVault(
   masterPassword: string
 ): Promise<{ created: boolean; recoveryKey?: string }> {
-  if (!isTauriRuntime()) return { created: false };
+  if (!isTauriRuntime()) return { created: true, recoveryKey: 'DEMO-RECOVERY-KEY-LOCAL' };
   try {
     await invoke('unlock_vault', { masterPassword });
     return { created: false };
@@ -68,6 +81,19 @@ export async function unlockWithRecoveryKey(
 ): Promise<void> {
   if (!isTauriRuntime()) return;
   await invoke('unlock_with_recovery_key', { recoveryKey, newMasterPassword });
+}
+
+export async function changeMasterPassword(
+  currentMasterPassword: string,
+  newMasterPassword: string
+): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await invoke('change_master_password', { currentMasterPassword, newMasterPassword });
+}
+
+export async function resetVaultBackend(): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await invoke('reset_vault');
 }
 
 export async function lockVaultBackend(): Promise<void> {
@@ -197,4 +223,19 @@ export async function exportEncryptedVaultJson(items: VaultItem[]): Promise<stri
   }
   const bundle = await invoke<unknown>('export_encrypted_vault');
   return JSON.stringify(bundle, null, 2);
+}
+
+export async function importCsvVault(csv: string): Promise<number> {
+  if (!isTauriRuntime()) return 0;
+  return invoke<number>('import_csv_cmd', { csv });
+}
+
+export async function exportCsvVault(): Promise<string> {
+  if (!isTauriRuntime()) return '';
+  return invoke<string>('export_csv_cmd');
+}
+
+export async function toggleContentProtection(enabled: boolean): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await invoke('toggle_content_protection', { enabled });
 }

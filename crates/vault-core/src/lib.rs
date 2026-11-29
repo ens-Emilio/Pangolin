@@ -1,3 +1,4 @@
+pub mod advanced;
 pub mod audit;
 pub mod crypto;
 pub mod error;

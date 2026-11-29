@@ -3,6 +3,16 @@
 Todas as mudanças notáveis neste projeto serão documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [0.3.0] - 2026-11-29
+
+### Adicionado
+- **Primeiro Acesso ("Criar Novo Cofre")**, **Alterar Senha Mestre** e **Resetar Cofre** com confirmação em 2 etapas no app desktop.
+- **`vault-core::advanced`**: Keyfile mixing, HIBP *k-anonymity*, `VaultHealthScore` (0–100), `PangolinSendEnvelope`, Wi-Fi QR payload, Import/Export CSV, `SecurityPolicy`, `SecurityEvent`, `CustomField`, `PasswordHistoryEntry` e modelos estendidos (Identidade, SSH, GPG, API/`.env`, Licença, DB, Wi-Fi).
+- **CLI oficial (`crates/pangolin-cli`)**: `gen`, `passphrase`, `totp`, `hibp`, `run -- <cmd>` e `completions <bash|zsh|fish>`.
+- **`sync-server` & Self-Hosting**: tabelas de `pangolin_sends`, `user_devices`, `teams`, `emergency_access` e `docker-compose.yml`.
+- **Acessibilidade & Extensão**: modo **Alto Contraste (WCAG AAA)**, proteção anti-screenshot (`toggle_content_protection`) e manifesto **Safari WebExtension** (`safari.mv3.json`).
+- **Matriz de 100 Features & Check de Gaps**: [docs/FEATURES_100.md](docs/FEATURES_100.md).
+
 ## [0.2.0] - 2026-11-29
 
 ### Adicionado

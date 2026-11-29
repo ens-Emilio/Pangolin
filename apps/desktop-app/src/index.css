@@ -62,6 +62,33 @@
   --success: #059669;
 }
 
+[data-theme="high-contrast"] {
+  --bg: #000000;
+  --surface: #000000;
+  --surface-solid: #000000;
+  --surface-hover: #1a1a1a;
+  --bar-bg: #000000;
+  --row-bg: #000000;
+  --well-bg: #000000;
+  --input-bg: #000000;
+  --input-bg-focus: #000000;
+  --border: #ffffff;
+  --border-subtle: #ffffff;
+  --border-focus: #ffff00;
+  --glass-highlight: transparent;
+  --text: #ffffff;
+  --muted: #e4e4e7;
+  --primary: #ffffff;
+  --primary-hover: #e4e4e7;
+  --primary-text: #000000;
+  --secondary: #000000;
+  --secondary-hover: #1f1f1f;
+  --danger: #ff4d4d;
+  --danger-hover: #ff1a1a;
+  --warning: #ffd600;
+  --success: #00ff88;
+}
+
 @layer base {
   html,
   body {

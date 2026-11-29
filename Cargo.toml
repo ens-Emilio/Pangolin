@@ -5,11 +5,12 @@ members = [
     "crates/vault-wasm",
     "crates/vault-daemon",
     "crates/sync-server",
+    "crates/pangolin-cli",
     "apps/desktop-app/src-tauri",
 ]
 
 [workspace.package]
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 license = "MIT"
 authors = ["Pangolin Contributors"]
