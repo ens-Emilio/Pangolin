@@ -55,7 +55,7 @@ import { LOCALE_LABELS, TRANSLATIONS, type Locale } from './i18n/translations';
 import { EntropyMeter } from './components/EntropyMeter';
 import { PangolinLogo } from './components/PangolinLogo';
 
-const APP_VERSION = 'v0.1.12';
+const APP_VERSION = 'v0.1.13';
 const AUTO_LOCK_MS = 5 * 60 * 1000;
 
 type PanelMode = 'none' | 'generator' | 'audit' | 'export' | 'themes';
@@ -150,6 +150,12 @@ export function App() {
   );
   const [sendSecretInput, setSendSecretInput] = useState('');
   const [sendGeneratedLink, setSendGeneratedLink] = useState('');
+  const [vaultProfile, setVaultProfile] = useState<string>(
+    () => (typeof window !== 'undefined' ? localStorage.getItem('pangolin-profile') || 'Pessoal' : 'Pessoal')
+  );
+  const [lockShortcutKey, setLockShortcutKey] = useState<string>(
+    () => (typeof window !== 'undefined' ? localStorage.getItem('pangolin-lock-key') || 'l' : 'l')
+  );
 
   const appendSecLog = (event: string) => {
     setSecurityLogs((prev) => {
@@ -395,7 +401,7 @@ export function App() {
       } else if (isUnlocked && isMod && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         searchInputRef.current?.focus();
-      } else if (isUnlocked && isMod && e.key.toLowerCase() === 'l') {
+      } else if (isUnlocked && isMod && e.key.toLowerCase() === lockShortcutKey.toLowerCase()) {
         e.preventDefault();
         void lockVault();
       } else if (isUnlocked && e.key === 'Escape') {
@@ -812,6 +818,19 @@ export function App() {
               <Keyboard size={14} />
               Teclado Virtual
             </button>
+            <select
+              value={vaultProfile}
+              onChange={(e) => {
+                setVaultProfile(e.target.value);
+                localStorage.setItem('pangolin-profile', e.target.value);
+              }}
+              className="pangolin-input py-1 px-2 text-[0.78rem]"
+              aria-label="Vault profile"
+            >
+              <option value="Pessoal">Perfil: Pessoal</option>
+              <option value="Trabalho">Perfil: Trabalho</option>
+              <option value="Cliente">Perfil: Cliente</option>
+            </select>
           </div>
 
           {showVirtualKeyboard && (
@@ -1806,6 +1825,21 @@ export function App() {
                           value={fontSizePx}
                           onChange={(e) => setFontSizePx(Number(e.target.value))}
                           className="accent-[var(--primary)]"
+                        />
+                      </div>
+                      <div className="flex items-center justify-between gap-2 pt-1 text-[0.82rem] text-[var(--muted)]">
+                        <label htmlFor="lockKeyInput">Atalho Bloquear (Ctrl+Tecla)</label>
+                        <input
+                          id="lockKeyInput"
+                          type="text"
+                          maxLength={1}
+                          value={lockShortcutKey.toUpperCase()}
+                          onChange={(e) => {
+                            const k = (e.target.value || 'l').toLowerCase();
+                            setLockShortcutKey(k);
+                            localStorage.setItem('pangolin-lock-key', k);
+                          }}
+                          className="pangolin-input w-12 py-0.5 text-center font-pangolin-mono text-[0.8rem]"
                         />
                       </div>
                       <label className="mt-2 flex cursor-pointer items-center gap-2 border-t border-[var(--border-subtle)] pt-2 text-[0.82rem] text-[var(--muted)]">

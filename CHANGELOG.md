@@ -3,6 +3,12 @@
 Todas as mudanças notáveis neste projeto serão documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [0.1.13] - 2026-11-29
+
+### Adicionado
+- **Seletor de Perfis / Múltiplos Cofres** (`Pessoal`, `Trabalho`, `Cliente`) na tela inicial (#73).
+- **Atalho de bloqueio remapeável** (`Ctrl+<Tecla>`) no painel Temas/Configurações (#99).
+
 ## [0.1.12] - 2026-11-29
 
 ### Adicionado
