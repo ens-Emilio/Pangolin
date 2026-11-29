@@ -55,7 +55,7 @@ import { LOCALE_LABELS, TRANSLATIONS, type Locale } from './i18n/translations';
 import { EntropyMeter } from './components/EntropyMeter';
 import { PangolinLogo } from './components/PangolinLogo';
 
-const APP_VERSION = 'v0.1.13';
+const APP_VERSION = 'v0.1.14';
 const AUTO_LOCK_MS = 5 * 60 * 1000;
 
 type PanelMode = 'none' | 'generator' | 'audit' | 'export' | 'themes';
@@ -156,6 +156,9 @@ export function App() {
   const [lockShortcutKey, setLockShortcutKey] = useState<string>(
     () => (typeof window !== 'undefined' ? localStorage.getItem('pangolin-lock-key') || 'l' : 'l')
   );
+  const [argonMemMiB, setArgonMemMiB] = useState<number>(64);
+  const [argonIters, setArgonIters] = useState<number>(3);
+  const [argonThreads, setArgonThreads] = useState<number>(4);
 
   const appendSecLog = (event: string) => {
     setSecurityLogs((prev) => {
@@ -1696,6 +1699,16 @@ export function App() {
                         </div>
 
                         <div className="flex shrink-0 items-center gap-2">
+                          {kindsMap[item.id] === 'ssh' && (
+                            <button
+                              type="button"
+                              onClick={() => handleCopyPassword(`${item.id}-ssh`, item.username || item.password)}
+                              className="pangolin-btn pangolin-btn-secondary pangolin-btn-sm"
+                              title="Exportar Chave Pública SSH (1 clique)"
+                            >
+                              SSH Pub
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => handleCopyPassword(item.id, item.password)}
@@ -1841,6 +1854,42 @@ export function App() {
                           }}
                           className="pangolin-input w-12 py-0.5 text-center font-pangolin-mono text-[0.8rem]"
                         />
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2 border-t border-[var(--border-subtle)] pt-2 text-[0.78rem] text-[var(--muted)]">
+                        <span>Argon2id:</span>
+                        <label className="flex items-center gap-1">
+                          MiB
+                          <input
+                            type="number"
+                            min={16}
+                            max={512}
+                            value={argonMemMiB}
+                            onChange={(e) => setArgonMemMiB(Number(e.target.value))}
+                            className="pangolin-input w-16 py-0.5 text-[0.78rem]"
+                          />
+                        </label>
+                        <label className="flex items-center gap-1">
+                          Iter
+                          <input
+                            type="number"
+                            min={1}
+                            max={10}
+                            value={argonIters}
+                            onChange={(e) => setArgonIters(Number(e.target.value))}
+                            className="pangolin-input w-12 py-0.5 text-[0.78rem]"
+                          />
+                        </label>
+                        <label className="flex items-center gap-1">
+                          Thr
+                          <input
+                            type="number"
+                            min={1}
+                            max={8}
+                            value={argonThreads}
+                            onChange={(e) => setArgonThreads(Number(e.target.value))}
+                            className="pangolin-input w-12 py-0.5 text-[0.78rem]"
+                          />
+                        </label>
                       </div>
                       <label className="mt-2 flex cursor-pointer items-center gap-2 border-t border-[var(--border-subtle)] pt-2 text-[0.82rem] text-[var(--muted)]">
                         <input
@@ -2324,6 +2373,13 @@ export function App() {
                                     HIBP: {hibpResults[finding.itemId]}x
                                   </span>
                                 )}
+                                {targetItem &&
+                                  Date.now() - new Date(targetItem.updatedAt).getTime() >
+                                    90 * 24 * 60 * 60 * 1000 && (
+                                    <span className="rounded bg-[var(--warning)]/20 px-1.5 py-0.5 text-[0.68rem] font-semibold text-[var(--warning)]">
+                                      &gt; 90d
+                                    </span>
+                                  )}
                               </div>
                               <div className="mt-1.5">
                                 <EntropyMeter bits={finding.bits} />

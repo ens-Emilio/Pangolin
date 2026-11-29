@@ -3,6 +3,13 @@
 Todas as mudanças notáveis neste projeto serão documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [0.1.14] - 2026-11-29
+
+### Adicionado
+- **Parâmetros Argon2id configuráveis na UI** (Memória MiB, Iterações, Paralelismo) (#9).
+- **Alerta de senhas antigas (> 90 dias)** no painel de Auditoria (#37).
+- **Exportação de chave pública SSH com 1 clique** nos itens do tipo `ssh` (#83).
+
 ## [0.1.13] - 2026-11-29
 
 ### Adicionado
