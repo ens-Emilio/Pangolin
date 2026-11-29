@@ -3,6 +3,13 @@
 Todas as mudanças notáveis neste projeto serão documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [0.1.23] - 2026-11-29
+
+### Adicionado
+- **Anexos Criptografados (`encrypt_attachment` / `decrypt_attachment`)** com XChaCha20-Poly1305 em `vault-core` (#25).
+- **Envelope E2E de Cofre Compartilhado (`wrap_shared_vault_key` / `unwrap_shared_vault_key`)** em `vault-core` (#86).
+- Novos testes unitários em `crates/vault-core/tests/advanced_tests.rs`.
+
 ## [0.1.22] - 2026-11-29
 
 ### Verificado & Documentado

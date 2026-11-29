@@ -51,3 +51,22 @@ fn test_wifi_qr_payload() {
     });
     assert_eq!(qr, "WIFI:T:WPA;S:Office\\:5G;P:pass\\;word;;");
 }
+
+#[test]
+fn test_encrypted_attachment_and_shared_vault_envelope() {
+    use vault_core::advanced::{
+        decrypt_attachment, encrypt_attachment, unwrap_shared_vault_key, wrap_shared_vault_key,
+    };
+    use vault_core::VaultKey;
+
+    let vk = VaultKey::generate();
+    let att = encrypt_attachment(&vk, "cert.pem", "application/x-pem-file", b"-----BEGIN CERT-----").unwrap();
+    let pt = decrypt_attachment(&vk, &att).unwrap();
+    assert_eq!(pt, b"-----BEGIN CERT-----");
+
+    let shared_secret = [7u8; 32];
+    let team_key = [42u8; 32];
+    let env = wrap_shared_vault_key("team-1", "alice", &shared_secret, &team_key).unwrap();
+    let unwrapped = unwrap_shared_vault_key(&env, &shared_secret).unwrap();
+    assert_eq!(unwrapped, team_key);
+}

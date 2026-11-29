@@ -323,3 +323,93 @@ pub fn export_csv_logins(items: &[VaultItem]) -> String {
     }
     out
 }
+
+// Feature #25: Encrypted binary attachments (PDF, .pem, images) sealed with XChaCha20-Poly1305
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct EncryptedAttachment {
+    pub filename: String,
+    pub mime_type: String,
+    pub size_bytes: usize,
+    pub nonce_b64: String,
+    pub ciphertext_b64: String,
+}
+
+const ATTACHMENT_AAD: &[u8] = b"pangolin:attachment:v1";
+
+pub fn encrypt_attachment(
+    vault_key: &crate::crypto::VaultKey,
+    filename: &str,
+    mime_type: &str,
+    raw_bytes: &[u8],
+) -> Result<EncryptedAttachment> {
+    let (nonce, ct) = aead_encrypt(vault_key.as_bytes(), raw_bytes, ATTACHMENT_AAD)?;
+    Ok(EncryptedAttachment {
+        filename: filename.to_string(),
+        mime_type: mime_type.to_string(),
+        size_bytes: raw_bytes.len(),
+        nonce_b64: B64.encode(nonce),
+        ciphertext_b64: B64.encode(ct),
+    })
+}
+
+pub fn decrypt_attachment(
+    vault_key: &crate::crypto::VaultKey,
+    att: &EncryptedAttachment,
+) -> Result<Vec<u8>> {
+    let nonce_vec = B64.decode(&att.nonce_b64).map_err(|_| VaultError::Decryption)?;
+    if nonce_vec.len() != 24 {
+        return Err(VaultError::InvalidLength);
+    }
+    let mut nonce = [0u8; 24];
+    nonce.copy_from_slice(&nonce_vec);
+    let ct = B64.decode(&att.ciphertext_b64).map_err(|_| VaultError::Decryption)?;
+    aead_decrypt(vault_key.as_bytes(), &nonce, &ct, ATTACHMENT_AAD)
+}
+
+// Feature #86: E2E Shared Vault Key Envelope for team members
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SharedVaultEnvelope {
+    pub team_id: String,
+    pub recipient_id: String,
+    pub nonce_b64: String,
+    pub wrapped_key_b64: String,
+}
+
+const SHARED_VAULT_AAD: &[u8] = b"pangolin:shared-vault:v1";
+
+pub fn wrap_shared_vault_key(
+    team_id: &str,
+    recipient_id: &str,
+    shared_secret_32: &[u8; 32],
+    team_vault_key: &[u8; 32],
+) -> Result<SharedVaultEnvelope> {
+    let (nonce, ct) = aead_encrypt(shared_secret_32, team_vault_key, SHARED_VAULT_AAD)?;
+    Ok(SharedVaultEnvelope {
+        team_id: team_id.to_string(),
+        recipient_id: recipient_id.to_string(),
+        nonce_b64: B64.encode(nonce),
+        wrapped_key_b64: B64.encode(ct),
+    })
+}
+
+pub fn unwrap_shared_vault_key(
+    envelope: &SharedVaultEnvelope,
+    shared_secret_32: &[u8; 32],
+) -> Result<[u8; 32]> {
+    let nonce_vec = B64.decode(&envelope.nonce_b64).map_err(|_| VaultError::Decryption)?;
+    if nonce_vec.len() != 24 {
+        return Err(VaultError::InvalidLength);
+    }
+    let mut nonce = [0u8; 24];
+    nonce.copy_from_slice(&nonce_vec);
+    let ct = B64.decode(&envelope.wrapped_key_b64).map_err(|_| VaultError::Decryption)?;
+    let mut pt = aead_decrypt(shared_secret_32, &nonce, &ct, SHARED_VAULT_AAD)?;
+    if pt.len() != 32 {
+        pt.zeroize();
+        return Err(VaultError::InvalidLength);
+    }
+    let mut out = [0u8; 32];
+    out.copy_from_slice(&pt);
+    pt.zeroize();
+    Ok(out)
+}
