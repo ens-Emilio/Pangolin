@@ -3,6 +3,12 @@
 Todas as mudanças notáveis neste projeto serão documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [0.1.31] - 2026-11-29
+
+### Alterado / Consolidado
+- **Verificação completa do monorepo**: `pnpm build` (TypeScript + Vite) e `cargo test --workspace` validados em todos os crates (`vault-core`, `vault-wasm`, `vault-daemon`, `sync-server`, `pangolin-cli`, `desktop-app/src-tauri`).
+- **Documentação final sincronizada** (`README.md`, `README.en.md`, `README.es.md`, `docs/FEATURES_100.md`, `docs/MOBILE.md`) consolidando as releases `v0.1.28` a `v0.1.31`.
+
 ## [0.1.30] - 2026-11-29
 
 ### Adicionado

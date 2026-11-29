@@ -1,4 +1,4 @@
-# Pangolin — Gestor de Contraseñas Zero-Knowledge (`v0.1.3`)
+# Pangolin — Gestor de Contraseñas Zero-Knowledge (`v0.1.31`)
 
 [Português (BR)](README.md) · [English](README.en.md) · **Español**
 
