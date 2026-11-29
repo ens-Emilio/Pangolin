@@ -3,6 +3,13 @@
 Todas as mudanças notáveis neste projeto serão documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [0.1.33] - 2026-11-29
+
+### Adicionado
+- **Provedores de E-mail Alias (`vault-core::alias`)**: construtor de requisições autenticadas e parser para SimpleLogin, AnonAddy e DuckDuckGo (#32).
+- **Importação/Exportação KeePass XML & KDBX4 (`vault-core::kdbx`)**: container binário com header KDBX4 + Argon2id + XChaCha20-Poly1305 (#47, #48).
+- **Sync LAN UDP broadcast (`broadcast_lan_peer`) & URLs de provedores WebDAV/S3/Drive/Dropbox (`build_provider_blob_url`)** em `vault-core::sync_providers` (#66, #67).
+
 ## [0.1.32] - 2026-11-29
 
 ### Adicionado

@@ -86,6 +86,12 @@ pub struct AuthKey(SecretBytes32);
 #[derive(Clone, Zeroize, ZeroizeOnDrop, Debug)]
 pub struct MasterEncryptionKey(SecretBytes32);
 
+impl MasterEncryptionKey {
+    pub fn as_bytes(&self) -> &[u8; 32] {
+        self.0.as_bytes()
+    }
+}
+
 #[derive(Clone, Zeroize, ZeroizeOnDrop, Debug)]
 pub struct VaultKey(SecretBytes32);
 

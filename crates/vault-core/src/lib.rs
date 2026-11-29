@@ -1,8 +1,10 @@
 pub mod advanced;
+pub mod alias;
 pub mod audit;
 pub mod crypto;
 pub mod error;
 pub mod generator;
+pub mod kdbx;
 pub mod models;
 pub mod sync_providers;
 pub mod totp;
