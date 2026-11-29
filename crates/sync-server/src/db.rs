@@ -1,0 +1,273 @@
+use std::sync::{Arc, Mutex};
+
+use rusqlite::{params, Connection, OptionalExtension};
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone)]
+pub struct Database {
+    conn: Arc<Mutex<Connection>>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UserRecord {
+    pub id: String,
+    pub email: String,
+    pub salt_b64: String,
+    pub kdf_params_json: String,
+    pub auth_verifier_b64: String,
+    pub wrapped_vault_key_json: String,
+    pub totp_secret_b32: Option<String>,
+    pub totp_enabled: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StoredSyncItem {
+    pub id: String,
+    pub revision: i64,
+    pub updated_at: String,
+    pub deleted: bool,
+    pub encrypted_blob: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SyncConflict {
+    pub id: String,
+    pub expected_revision: i64,
+    pub server_item: StoredSyncItem,
+}
+
+impl Database {
+    pub fn open(path: &str) -> rusqlite::Result<Self> {
+        let conn = Connection::open(path)?;
+        conn.execute_batch(
+            "
+            PRAGMA journal_mode = WAL;
+            PRAGMA foreign_keys = ON;
+
+            CREATE TABLE IF NOT EXISTS users (
+                id TEXT PRIMARY KEY,
+                email TEXT UNIQUE NOT NULL,
+                salt_b64 TEXT NOT NULL,
+                kdf_params_json TEXT NOT NULL,
+                auth_verifier_b64 TEXT NOT NULL,
+                wrapped_vault_key_json TEXT NOT NULL,
+                totp_secret_b32 TEXT,
+                totp_enabled INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS auth_challenges (
+                id TEXT PRIMARY KEY,
+                user_id TEXT NOT NULL,
+                nonce_b64 TEXT NOT NULL,
+                expires_at INTEGER NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS vault_items (
+                user_id TEXT NOT NULL,
+                id TEXT NOT NULL,
+                revision INTEGER NOT NULL,
+                updated_at TEXT NOT NULL,
+                deleted INTEGER NOT NULL DEFAULT 0,
+                encrypted_blob TEXT NOT NULL,
+                PRIMARY KEY (user_id, id),
+                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_vault_items_user_rev
+                ON vault_items(user_id, revision);
+            ",
+        )?;
+        Ok(Self {
+            conn: Arc::new(Mutex::new(conn)),
+        })
+    }
+
+    pub fn create_user(&self, user: &UserRecord, created_at: &str) -> rusqlite::Result<()> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "INSERT INTO users (id, email, salt_b64, kdf_params_json, auth_verifier_b64, wrapped_vault_key_json, totp_secret_b32, totp_enabled, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            params![
+                user.id,
+                user.email,
+                user.salt_b64,
+                user.kdf_params_json,
+                user.auth_verifier_b64,
+                user.wrapped_vault_key_json,
+                user.totp_secret_b32,
+                user.totp_enabled as i64,
+                created_at
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn get_user_by_email(&self, email: &str) -> rusqlite::Result<Option<UserRecord>> {
+        let conn = self.conn.lock().unwrap();
+        conn.query_row(
+            "SELECT id, email, salt_b64, kdf_params_json, auth_verifier_b64, wrapped_vault_key_json, totp_secret_b32, totp_enabled
+             FROM users WHERE email = ?1",
+            params![email],
+            |row| {
+                Ok(UserRecord {
+                    id: row.get(0)?,
+                    email: row.get(1)?,
+                    salt_b64: row.get(2)?,
+                    kdf_params_json: row.get(3)?,
+                    auth_verifier_b64: row.get(4)?,
+                    wrapped_vault_key_json: row.get(5)?,
+                    totp_secret_b32: row.get(6)?,
+                    totp_enabled: row.get::<_, i64>(7)? != 0,
+                })
+            },
+        )
+        .optional()
+    }
+
+    pub fn get_user_by_id(&self, id: &str) -> rusqlite::Result<Option<UserRecord>> {
+        let conn = self.conn.lock().unwrap();
+        conn.query_row(
+            "SELECT id, email, salt_b64, kdf_params_json, auth_verifier_b64, wrapped_vault_key_json, totp_secret_b32, totp_enabled
+             FROM users WHERE id = ?1",
+            params![id],
+            |row| {
+                Ok(UserRecord {
+                    id: row.get(0)?,
+                    email: row.get(1)?,
+                    salt_b64: row.get(2)?,
+                    kdf_params_json: row.get(3)?,
+                    auth_verifier_b64: row.get(4)?,
+                    wrapped_vault_key_json: row.get(5)?,
+                    totp_secret_b32: row.get(6)?,
+                    totp_enabled: row.get::<_, i64>(7)? != 0,
+                })
+            },
+        )
+        .optional()
+    }
+
+    pub fn set_user_totp(&self, user_id: &str, secret_b32: &str, enabled: bool) -> rusqlite::Result<()> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "UPDATE users SET totp_secret_b32 = ?1, totp_enabled = ?2 WHERE id = ?3",
+            params![secret_b32, enabled as i64, user_id],
+        )?;
+        Ok(())
+    }
+
+    pub fn store_challenge(&self, id: &str, user_id: &str, nonce_b64: &str, expires_at: i64) -> rusqlite::Result<()> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "INSERT INTO auth_challenges (id, user_id, nonce_b64, expires_at) VALUES (?1, ?2, ?3, ?4)",
+            params![id, user_id, nonce_b64, expires_at],
+        )?;
+        Ok(())
+    }
+
+    pub fn take_challenge(&self, id: &str) -> rusqlite::Result<Option<(String, String, i64)>> {
+        let conn = self.conn.lock().unwrap();
+        let row = conn
+            .query_row(
+                "SELECT user_id, nonce_b64, expires_at FROM auth_challenges WHERE id = ?1",
+                params![id],
+                |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?)),
+            )
+            .optional()?;
+        if row.is_some() {
+            conn.execute("DELETE FROM auth_challenges WHERE id = ?1", params![id])?;
+        }
+        Ok(row)
+    }
+
+    pub fn pull_items(&self, user_id: &str, since_revision: i64) -> rusqlite::Result<Vec<StoredSyncItem>> {
+        let conn = self.conn.lock().unwrap();
+        let mut stmt = conn.prepare(
+            "SELECT id, revision, updated_at, deleted, encrypted_blob
+             FROM vault_items WHERE user_id = ?1 AND revision > ?2 ORDER BY revision ASC",
+        )?;
+        let rows = stmt.query_map(params![user_id, since_revision], |row| {
+            Ok(StoredSyncItem {
+                id: row.get(0)?,
+                revision: row.get(1)?,
+                updated_at: row.get(2)?,
+                deleted: row.get::<_, i64>(3)? != 0,
+                encrypted_blob: row.get(4)?,
+            })
+        })?;
+        rows.collect()
+    }
+
+    pub fn push_items(
+        &self,
+        user_id: &str,
+        items: &[StoredSyncItem],
+    ) -> rusqlite::Result<(Vec<StoredSyncItem>, Vec<SyncConflict>)> {
+        let mut conn = self.conn.lock().unwrap();
+        let tx = conn.transaction()?;
+        let mut accepted = Vec::new();
+        let mut conflicts = Vec::new();
+
+        for item in items {
+            let existing = tx
+                .query_row(
+                    "SELECT id, revision, updated_at, deleted, encrypted_blob FROM vault_items WHERE user_id = ?1 AND id = ?2",
+                    params![user_id, item.id],
+                    |row| {
+                        Ok(StoredSyncItem {
+                            id: row.get(0)?,
+                            revision: row.get(1)?,
+                            updated_at: row.get(2)?,
+                            deleted: row.get::<_, i64>(3)? != 0,
+                            encrypted_blob: row.get(4)?,
+                        })
+                    },
+                )
+                .optional()?;
+
+            match existing {
+                None => {
+                    tx.execute(
+                        "INSERT INTO vault_items (user_id, id, revision, updated_at, deleted, encrypted_blob)
+                         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                        params![
+                            user_id,
+                            item.id,
+                            item.revision,
+                            item.updated_at,
+                            item.deleted as i64,
+                            item.encrypted_blob
+                        ],
+                    )?;
+                    accepted.push(item.clone());
+                }
+                Some(server_item) => {
+                    if item.revision <= server_item.revision {
+                        conflicts.push(SyncConflict {
+                            id: item.id.clone(),
+                            expected_revision: server_item.revision + 1,
+                            server_item,
+                        });
+                    } else {
+                        tx.execute(
+                            "UPDATE vault_items SET revision = ?1, updated_at = ?2, deleted = ?3, encrypted_blob = ?4
+                             WHERE user_id = ?5 AND id = ?6",
+                            params![
+                                item.revision,
+                                item.updated_at,
+                                item.deleted as i64,
+                                item.encrypted_blob,
+                                user_id,
+                                item.id
+                            ],
+                        )?;
+                        accepted.push(item.clone());
+                    }
+                }
+            }
+        }
+
+        tx.commit()?;
+        Ok((accepted, conflicts))
+    }
+}

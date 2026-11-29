@@ -1,0 +1,318 @@
+pub mod auth;
+pub mod db;
+
+use axum::{
+    extract::{Query, State},
+    http::StatusCode,
+    routing::{get, post},
+    Json, Router,
+};
+use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
+use chrono::Utc;
+use data_encoding::BASE32_NOPAD;
+use rand::{rngs::OsRng, RngCore};
+use serde::{Deserialize, Serialize};
+use tower_http::cors::CorsLayer;
+use uuid::Uuid;
+use vault_core::{compute_totp, TotpAlgorithm, TotpConfig};
+
+use crate::auth::{verify_zk_challenge_proof, AuthUser, FromRef, JwtConfig};
+use crate::db::{Database, StoredSyncItem, SyncConflict, UserRecord};
+
+#[derive(Clone)]
+pub struct AppState {
+    pub db: Database,
+    pub jwt: JwtConfig,
+}
+
+impl FromRef<AppState> for JwtConfig {
+    fn from_ref(input: &AppState) -> Self {
+        input.jwt.clone()
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct RegisterRequest {
+    pub email: String,
+    pub salt_b64: String,
+    pub kdf_params_json: String,
+    pub auth_verifier_b64: String,
+    pub wrapped_vault_key_json: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct RegisterResponse {
+    pub user_id: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ChallengeRequest {
+    pub email: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ChallengeResponse {
+    pub challenge_id: String,
+    pub nonce_b64: String,
+    pub salt_b64: String,
+    pub kdf_params_json: String,
+    pub totp_required: bool,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct LoginRequest {
+    pub challenge_id: String,
+    pub proof_b64: String,
+    pub totp_code: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct LoginResponse {
+    pub token: String,
+    pub wrapped_vault_key_json: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct TotpSetupResponse {
+    pub secret_b32: String,
+    pub otpauth_uri: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct TotpEnableRequest {
+    pub code: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct PullQuery {
+    #[serde(default)]
+    pub since_revision: i64,
+}
+
+#[derive(Debug, Serialize)]
+pub struct PullResponse {
+    pub items: Vec<StoredSyncItem>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct PushRequest {
+    pub items: Vec<StoredSyncItem>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct PushResponse {
+    pub accepted: Vec<StoredSyncItem>,
+    pub conflicts: Vec<SyncConflict>,
+}
+
+pub fn build_router(state: AppState) -> Router {
+    Router::new()
+        .route("/health", get(health))
+        .route("/api/v1/auth/register", post(register))
+        .route("/api/v1/auth/challenge", post(challenge))
+        .route("/api/v1/auth/login", post(login))
+        .route("/api/v1/auth/totp/setup", post(totp_setup))
+        .route("/api/v1/auth/totp/enable", post(totp_enable))
+        .route("/api/v1/sync", get(pull_sync).post(push_sync))
+        .layer(CorsLayer::permissive())
+        .with_state(state)
+}
+
+async fn health() -> &'static str {
+    "ok"
+}
+
+async fn register(
+    State(state): State<AppState>,
+    Json(req): Json<RegisterRequest>,
+) -> Result<(StatusCode, Json<RegisterResponse>), (StatusCode, String)> {
+    let user_id = Uuid::new_v4().to_string();
+    let user = UserRecord {
+        id: user_id.clone(),
+        email: req.email.trim().to_lowercase(),
+        salt_b64: req.salt_b64,
+        kdf_params_json: req.kdf_params_json,
+        auth_verifier_b64: req.auth_verifier_b64,
+        wrapped_vault_key_json: req.wrapped_vault_key_json,
+        totp_secret_b32: None,
+        totp_enabled: false,
+    };
+    state
+        .db
+        .create_user(&user, &Utc::now().to_rfc3339())
+        .map_err(|e| (StatusCode::CONFLICT, format!("registration failed: {e}")))?;
+
+    Ok((StatusCode::CREATED, Json(RegisterResponse { user_id })))
+}
+
+async fn challenge(
+    State(state): State<AppState>,
+    Json(req): Json<ChallengeRequest>,
+) -> Result<Json<ChallengeResponse>, (StatusCode, String)> {
+    let email = req.email.trim().to_lowercase();
+    let user = state
+        .db
+        .get_user_by_email(&email)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .ok_or((StatusCode::NOT_FOUND, "user not found".into()))?;
+
+    let mut nonce = [0u8; 32];
+    OsRng.fill_bytes(&mut nonce);
+    let nonce_b64 = B64.encode(nonce);
+    let challenge_id = Uuid::new_v4().to_string();
+    let expires_at = Utc::now().timestamp() + 120;
+
+    state
+        .db
+        .store_challenge(&challenge_id, &user.id, &nonce_b64, expires_at)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    Ok(Json(ChallengeResponse {
+        challenge_id,
+        nonce_b64,
+        salt_b64: user.salt_b64,
+        kdf_params_json: user.kdf_params_json,
+        totp_required: user.totp_enabled,
+    }))
+}
+
+async fn login(
+    State(state): State<AppState>,
+    Json(req): Json<LoginRequest>,
+) -> Result<Json<LoginResponse>, (StatusCode, String)> {
+    let (user_id, nonce_b64, expires_at) = state
+        .db
+        .take_challenge(&req.challenge_id)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .ok_or((StatusCode::UNAUTHORIZED, "invalid challenge".into()))?;
+
+    if Utc::now().timestamp() > expires_at {
+        return Err((StatusCode::UNAUTHORIZED, "challenge expired".into()));
+    }
+
+    let user = state
+        .db
+        .get_user_by_id(&user_id)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .ok_or((StatusCode::UNAUTHORIZED, "user not found".into()))?;
+
+    if !verify_zk_challenge_proof(&user.auth_verifier_b64, &nonce_b64, &req.proof_b64) {
+        return Err((StatusCode::UNAUTHORIZED, "invalid credentials".into()));
+    }
+
+    if user.totp_enabled {
+        let code = req
+            .totp_code
+            .as_deref()
+            .ok_or((StatusCode::UNAUTHORIZED, "totp code required".into()))?;
+        let secret = user
+            .totp_secret_b32
+            .as_deref()
+            .ok_or((StatusCode::INTERNAL_SERVER_ERROR, "missing totp secret".into()))?;
+        let now = Utc::now().timestamp() as u64;
+        let cfg = TotpConfig {
+            secret_base32: secret.to_string(),
+            digits: 6,
+            period: 30,
+            algorithm: TotpAlgorithm::Sha1,
+        };
+        let valid = [now.saturating_sub(30), now, now + 30]
+            .into_iter()
+            .any(|t| compute_totp(&cfg, t).map(|c| c == code).unwrap_or(false));
+        if !valid {
+            return Err((StatusCode::UNAUTHORIZED, "invalid totp code".into()));
+        }
+    }
+
+    let token = state
+        .jwt
+        .issue_token(&user.id, &user.email)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    Ok(Json(LoginResponse {
+        token,
+        wrapped_vault_key_json: user.wrapped_vault_key_json,
+    }))
+}
+
+async fn totp_setup(
+    State(state): State<AppState>,
+    AuthUser(claims): AuthUser,
+) -> Result<Json<TotpSetupResponse>, (StatusCode, String)> {
+    let mut raw = [0u8; 20];
+    OsRng.fill_bytes(&mut raw);
+    let secret_b32 = BASE32_NOPAD.encode(&raw);
+    state
+        .db
+        .set_user_totp(&claims.sub, &secret_b32, false)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    let otpauth_uri = format!(
+        "otpauth://totp/Pangolin:{}?secret={}&issuer=Pangolin&digits=6&period=30",
+        claims.email, secret_b32
+    );
+    Ok(Json(TotpSetupResponse {
+        secret_b32,
+        otpauth_uri,
+    }))
+}
+
+async fn totp_enable(
+    State(state): State<AppState>,
+    AuthUser(claims): AuthUser,
+    Json(req): Json<TotpEnableRequest>,
+) -> Result<StatusCode, (StatusCode, String)> {
+    let user = state
+        .db
+        .get_user_by_id(&claims.sub)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .ok_or((StatusCode::NOT_FOUND, "user not found".into()))?;
+
+    let secret = user
+        .totp_secret_b32
+        .ok_or((StatusCode::BAD_REQUEST, "totp not initialized".into()))?;
+    let now = Utc::now().timestamp() as u64;
+    let cfg = TotpConfig {
+        secret_base32: secret.clone(),
+        digits: 6,
+        period: 30,
+        algorithm: TotpAlgorithm::Sha1,
+    };
+    let expected = compute_totp(&cfg, now).map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
+    if expected != req.code {
+        return Err((StatusCode::UNAUTHORIZED, "invalid totp code".into()));
+    }
+
+    state
+        .db
+        .set_user_totp(&claims.sub, &secret, true)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn pull_sync(
+    State(state): State<AppState>,
+    AuthUser(claims): AuthUser,
+    Query(query): Query<PullQuery>,
+) -> Result<Json<PullResponse>, (StatusCode, String)> {
+    let items = state
+        .db
+        .pull_items(&claims.sub, query.since_revision)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(Json(PullResponse { items }))
+}
+
+async fn push_sync(
+    State(state): State<AppState>,
+    AuthUser(claims): AuthUser,
+    Json(req): Json<PushRequest>,
+) -> Result<Json<PushResponse>, (StatusCode, String)> {
+    let (accepted, conflicts) = state
+        .db
+        .push_items(&claims.sub, &req.items)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(Json(PushResponse {
+        accepted,
+        conflicts,
+    }))
+}

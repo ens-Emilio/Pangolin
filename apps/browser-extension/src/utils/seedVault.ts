@@ -1,0 +1,51 @@
+import type { VaultItem } from './pangolin';
+
+export const SEED_VAULT_ITEMS: VaultItem[] = [
+  {
+    id: 'cred-1',
+    title: 'GitHub Enterprise',
+    username: 'dev@empresa.com',
+    domain: 'github.com',
+    password: 'ghp_8x7K9mN2pQ4rT6vW1zY3',
+    totpSecret: 'JBSWY3DPEHPK3PXP',
+    tags: ['trabalho', 'infra'],
+    updatedAt: '2026-11-26',
+  },
+  {
+    id: 'cred-2',
+    title: 'AWS Console',
+    username: 'admin@empresa.com',
+    domain: 'aws.amazon.com',
+    password: 'Aws#2026!SecurePass99',
+    totpSecret: 'KRSXG5CTMFMSA2T3',
+    tags: ['cloud', 'produção'],
+    updatedAt: '2026-11-25',
+  },
+  {
+    id: 'cred-3',
+    title: 'Docker Hub',
+    username: 'devops@empresa.com',
+    domain: 'hub.docker.com',
+    password: 'D0cker!Hub2026',
+    tags: ['devops', 'container'],
+    updatedAt: '2026-11-24',
+  },
+  {
+    id: 'cred-4',
+    title: 'Slack Workspace',
+    username: 'equipe@empresa.com',
+    domain: 'slack.com',
+    password: 'SlackP@ss2026Team',
+    tags: ['comunicação'],
+    updatedAt: '2026-11-23',
+  },
+  {
+    id: 'cred-5',
+    title: 'Notion Workspace',
+    username: 'docs@empresa.com',
+    domain: 'notion.so',
+    password: 'N0tion#Docs2026',
+    tags: ['documentação'],
+    updatedAt: '2026-11-22',
+  },
+];

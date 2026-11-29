@@ -1,0 +1,22 @@
+{
+  "manifest_version": 3,
+  "name": "Pangolin — Zero-Knowledge Password Manager",
+  "version": "0.1.0",
+  "description": "Zero-Knowledge password manager powered by Rust + WebAssembly.",
+  "browser_specific_settings": {
+    "gecko": { "id": "pangolin@pangolin.org", "strict_min_version": "121.0" }
+  },
+  "permissions": ["storage", "activeTab", "scripting", "nativeMessaging"],
+  "action": {
+    "default_popup": "popup/index.html",
+    "default_title": "Pangolin Vault"
+  },
+  "background": { "scripts": ["background.js"], "type": "module" },
+  "content_scripts": [
+    { "matches": ["https://*/*", "http://*/*"], "js": ["content.js"], "run_at": "document_idle" }
+  ],
+  "content_security_policy": { "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'" },
+  "web_accessible_resources": [
+    { "resources": ["wasm/*"], "matches": ["<all_urls>"] }
+  ]
+}
