@@ -3,6 +3,16 @@
 Todas as mudanças notáveis neste projeto serão documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [0.2.0] - 2026-11-29
+
+### Adicionado
+- **Chave de Recuperação Local 256-bit (`RecoveryKey`)** sem backdoor em `vault-core` e no app desktop (`create_vault`, `unlock_with_recovery_key`).
+- **Persistência Cifrada em Disco** no app desktop (`vault.pangolin.json` gravado atomicamente com permissão `0600` em Unix).
+- **Internacionalização em 3 idiomas (`pt-BR`, `en`, `es`)** na UI desktop e documentação (`README.md`, `README.en.md`, `README.es.md`).
+- **Suporte WebAuthn/FIDO2** no `sync-server` (`/api/v1/auth/webauthn/register`, `/api/v1/auth/webauthn/credentials`).
+- **Paridade visual na extensão** (`apps/browser-extension`): ícone SVG de pangolim enrolado e paleta monocromática Black or White.
+- **GitHub Actions CI/CD** (`.github/workflows/ci.yml` e `release.yml`) para testes automáticos e build multiplataforma de releases.
+
 ## [0.1.0] - 2026-11-29
 
 ### Adicionado

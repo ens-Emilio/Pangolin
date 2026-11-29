@@ -158,3 +158,21 @@ fn test_vault_audit_weak_and_reused() {
     assert_eq!(report.reused_count, 2);
     assert_eq!(report.findings[0].strength, PasswordStrength::VeryWeak);
 }
+
+#[test]
+fn test_recovery_key_wrap_unwrap_and_format() {
+    use vault_core::{RecoveryKey, VaultKey};
+
+    let vk = VaultKey::generate();
+    let rk = RecoveryKey::generate();
+    let formatted = rk.to_formatted();
+    assert!(formatted.contains('-'));
+
+    let parsed = RecoveryKey::from_formatted(&formatted.to_lowercase()).expect("parse recovery key");
+    let wrapped = vk.wrap_with_recovery_key(&rk).expect("wrap with recovery key");
+    let recovered = VaultKey::unwrap_with_recovery_key(&wrapped, &parsed).expect("unwrap");
+    assert_eq!(vk.as_bytes(), recovered.as_bytes());
+
+    let wrong = RecoveryKey::generate();
+    assert!(VaultKey::unwrap_with_recovery_key(&wrapped, &wrong).is_err());
+}

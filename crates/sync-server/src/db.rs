@@ -36,6 +36,16 @@ pub struct SyncConflict {
     pub server_item: StoredSyncItem,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WebAuthnCredentialRecord {
+    pub id: String,
+    pub label: String,
+    pub credential_id_b64: String,
+    pub public_key_b64: String,
+    pub sign_count: i64,
+    pub created_at: String,
+}
+
 impl Database {
     pub fn open(path: &str) -> rusqlite::Result<Self> {
         let conn = Connection::open(path)?;
@@ -76,6 +86,17 @@ impl Database {
 
             CREATE INDEX IF NOT EXISTS idx_vault_items_user_rev
                 ON vault_items(user_id, revision);
+
+            CREATE TABLE IF NOT EXISTS webauthn_credentials (
+                id TEXT PRIMARY KEY,
+                user_id TEXT NOT NULL,
+                label TEXT NOT NULL,
+                credential_id_b64 TEXT UNIQUE NOT NULL,
+                public_key_b64 TEXT NOT NULL,
+                sign_count INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL,
+                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+            );
             ",
         )?;
         Ok(Self {
@@ -269,5 +290,49 @@ impl Database {
 
         tx.commit()?;
         Ok((accepted, conflicts))
+    }
+}
+
+impl Database {
+    pub fn add_webauthn_credential(
+        &self,
+        id: &str,
+        user_id: &str,
+        label: &str,
+        credential_id_b64: &str,
+        public_key_b64: &str,
+        created_at: &str,
+    ) -> rusqlite::Result<()> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "INSERT INTO webauthn_credentials (id, user_id, label, credential_id_b64, public_key_b64, sign_count, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, 0, ?6)",
+            params![id, user_id, label, credential_id_b64, public_key_b64, created_at],
+        )?;
+        Ok(())
+    }
+
+    pub fn list_webauthn_credentials(
+        &self,
+        user_id: &str,
+    ) -> rusqlite::Result<Vec<WebAuthnCredentialRecord>> {
+        let conn = self.conn.lock().unwrap();
+        let mut stmt = conn.prepare(
+            "SELECT id, label, credential_id_b64, public_key_b64, sign_count, created_at
+             FROM webauthn_credentials WHERE user_id = ?1 ORDER BY created_at DESC",
+        )?;
+        let rows = stmt
+            .query_map(params![user_id], |row| {
+                Ok(WebAuthnCredentialRecord {
+                    id: row.get(0)?,
+                    label: row.get(1)?,
+                    credential_id_b64: row.get(2)?,
+                    public_key_b64: row.get(3)?,
+                    sign_count: row.get(4)?,
+                    created_at: row.get(5)?,
+                })
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(rows)
     }
 }

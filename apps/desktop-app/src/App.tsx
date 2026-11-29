@@ -5,6 +5,7 @@ import {
   Download,
   Eye,
   EyeOff,
+  Globe,
   KeyRound,
   Lock,
   Moon,
@@ -34,18 +35,26 @@ import {
   listVaultItems,
   lockVaultBackend,
   unlockOrCreateVault,
+  unlockWithRecoveryKey,
   updateLoginItem,
 } from './utils/tauriBridge';
+import { LOCALE_LABELS, TRANSLATIONS, type Locale } from './i18n/translations';
 import { EntropyMeter } from './components/EntropyMeter';
 import { PangolinLogo } from './components/PangolinLogo';
 
-const APP_VERSION = 'v0.1.0';
-const AUTO_LOCK_MS = 5 * 60 * 1000; // 5 minutes of inactivity
+const APP_VERSION = 'v0.2.0';
+const AUTO_LOCK_MS = 5 * 60 * 1000;
 
 type PanelMode = 'none' | 'generator' | 'audit' | 'export' | 'themes';
 type BuiltinTheme = 'black' | 'white';
 
 export function App() {
+  const [locale, setLocale] = useState<Locale>(() => {
+    const saved = typeof window !== 'undefined' ? localStorage.getItem('pangolin-locale') : null;
+    return saved === 'en' || saved === 'es' ? saved : 'pt-BR';
+  });
+  const t = TRANSLATIONS[locale];
+
   const [theme, setTheme] = useState<BuiltinTheme>(() => {
     const saved = typeof window !== 'undefined' ? localStorage.getItem('pangolin-theme') : null;
     return saved === 'white' ? 'white' : 'black';
@@ -57,12 +66,16 @@ export function App() {
   const [showMasterPw, setShowMasterPw] = useState(false);
   const [authInvalid, setAuthInvalid] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
+  const [recoveryMode, setRecoveryMode] = useState(false);
+  const [recoveryInput, setRecoveryInput] = useState('');
+  const [newRecoveryPw, setNewRecoveryPw] = useState('');
+  const [newVaultRecoveryKey, setNewVaultRecoveryKey] = useState<string | null>(null);
   const [authStatus, setAuthStatus] = useState<{
     tone: 'warning' | 'danger' | 'success';
     message: string;
   }>({
     tone: 'warning',
-    message: 'Cofre bloqueado. Digite sua senha mestre para derivar a chave localmente.',
+    message: TRANSLATIONS['pt-BR'].vaultLockedDefault,
   });
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -113,13 +126,16 @@ export function App() {
   const masterPwInputRef = useRef<HTMLInputElement>(null);
   const panelOutputRef = useRef<HTMLElement>(null);
 
-  // Apply Black/White theme
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     localStorage.setItem('pangolin-theme', theme);
   }, [theme]);
 
-  // Scroll #panelOutput into view when opened
+  useEffect(() => {
+    document.documentElement.lang = locale;
+    localStorage.setItem('pangolin-locale', locale);
+  }, [locale]);
+
   useEffect(() => {
     if (panelMode !== 'none') {
       window.setTimeout(() => {
@@ -128,7 +144,6 @@ export function App() {
     }
   }, [panelMode]);
 
-  // Refresh encrypted export payload when export panel is open
   useEffect(() => {
     if (panelMode === 'export' && isUnlocked) {
       exportEncryptedVaultJson(items)
@@ -137,13 +152,11 @@ export function App() {
     }
   }, [panelMode, items, isUnlocked]);
 
-  // Live TOTP clock
   useEffect(() => {
     const interval = window.setInterval(() => setNowMs(Date.now()), 1000);
     return () => window.clearInterval(interval);
   }, []);
 
-  // Refresh TOTP codes via Tauri backend
   useEffect(() => {
     if (!isUnlocked) return;
     const withTotp = items.filter((i) => i.totpSecret);
@@ -164,7 +177,6 @@ export function App() {
     };
   }, [items, nowMs, isUnlocked]);
 
-  // Clipboard 20s countdown timer
   useEffect(() => {
     if (!copiedTimer) return;
     if (copiedTimer.seconds <= 0) {
@@ -194,22 +206,21 @@ export function App() {
     setAuthInvalid(false);
     setAuthStatus({
       tone: 'warning',
-      message: reason ?? 'Cofre bloqueado e memória sensível limpa. Digite a senha mestre.',
+      message: reason ?? t.vaultLockedManual,
     });
     window.setTimeout(() => masterPwInputRef.current?.focus(), 40);
   };
 
-  // Inactivity auto-lock (5 minutes)
   useEffect(() => {
     if (!isUnlocked) return;
     let timer = window.setTimeout(() => {
-      void lockVault('Cofre bloqueado automaticamente por inatividade (5 min).');
+      void lockVault(t.vaultLockedAuto);
     }, AUTO_LOCK_MS);
 
     const resetTimer = () => {
       window.clearTimeout(timer);
       timer = window.setTimeout(() => {
-        void lockVault('Cofre bloqueado automaticamente por inatividade (5 min).');
+        void lockVault(t.vaultLockedAuto);
       }, AUTO_LOCK_MS);
     };
 
@@ -219,9 +230,8 @@ export function App() {
       window.clearTimeout(timer);
       events.forEach((ev) => window.removeEventListener(ev, resetTimer));
     };
-  }, [isUnlocked]);
+  }, [isUnlocked, t.vaultLockedAuto]);
 
-  // Global keyboard shortcuts
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       const isMod = e.ctrlKey || e.metaKey;
@@ -242,38 +252,56 @@ export function App() {
 
   const handleUnlockSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (recoveryMode) {
+      if (!recoveryInput.trim() || newRecoveryPw.trim().length < 4) {
+        setAuthInvalid(true);
+        setAuthStatus({ tone: 'danger', message: t.recoveryInvalid });
+        return;
+      }
+      setAuthBusy(true);
+      setAuthInvalid(false);
+      setAuthStatus({ tone: 'warning', message: t.derivingKey });
+      try {
+        await unlockWithRecoveryKey(recoveryInput.trim(), newRecoveryPw);
+        const loaded = await listVaultItems();
+        setItems(loaded);
+        setIsUnlocked(true);
+        setRecoveryMode(false);
+        setRecoveryInput('');
+        setNewRecoveryPw('');
+        setAuthStatus({ tone: 'success', message: t.recoverySuccess });
+      } catch {
+        setAuthInvalid(true);
+        setAuthStatus({ tone: 'danger', message: t.recoveryInvalid });
+      } finally {
+        setAuthBusy(false);
+      }
+      return;
+    }
+
     if (masterPw.trim().length < 4) {
       setAuthInvalid(true);
-      setAuthStatus({
-        tone: 'danger',
-        message: 'Senha mestre inválida. Use pelo menos 4 caracteres.',
-      });
+      setAuthStatus({ tone: 'danger', message: t.invalidMasterPwLength });
       return;
     }
 
     setAuthBusy(true);
     setAuthInvalid(false);
-    setAuthStatus({
-      tone: 'warning',
-      message: 'Derivando chave com Argon2id...',
-    });
+    setAuthStatus({ tone: 'warning', message: t.derivingKey });
 
     try {
-      await unlockOrCreateVault(masterPw);
+      const result = await unlockOrCreateVault(masterPw);
+      if (result.created && result.recoveryKey) {
+        setNewVaultRecoveryKey(result.recoveryKey);
+      }
       const loaded = await listVaultItems();
       setItems(loaded);
-      setAuthStatus({
-        tone: 'success',
-        message: 'Chave derivada. Cofre desbloqueado.',
-      });
+      setAuthStatus({ tone: 'success', message: t.vaultUnlocked });
       setIsUnlocked(true);
       setMasterPw('');
     } catch {
       setAuthInvalid(true);
-      setAuthStatus({
-        tone: 'danger',
-        message: 'Senha mestre incorreta. Tente novamente.',
-      });
+      setAuthStatus({ tone: 'danger', message: t.wrongMasterPw });
     } finally {
       setAuthBusy(false);
     }
@@ -287,7 +315,7 @@ export function App() {
         item.title.toLowerCase().includes(q) ||
         item.username.toLowerCase().includes(q) ||
         item.domain.toLowerCase().includes(q) ||
-        item.tags.some((t) => t.toLowerCase().includes(q))
+        item.tags.some((tag) => tag.toLowerCase().includes(q))
     );
   }, [items, searchQuery]);
 
@@ -297,7 +325,7 @@ export function App() {
     try {
       await navigator.clipboard?.writeText(password);
     } catch {
-      // Clipboard API may be restricted
+      // ignore
     }
     setCopiedTimer({ id, seconds: 20 });
   };
@@ -306,7 +334,7 @@ export function App() {
     try {
       await navigator.clipboard?.writeText(text);
     } catch {
-      // Ignore restricted clipboard
+      // ignore
     }
     setPanelCopied(true);
     window.setTimeout(() => setPanelCopied(false), 2000);
@@ -339,13 +367,13 @@ export function App() {
     setFormErrors(errors);
 
     if (Object.values(errors).some(Boolean)) {
-      setFormFeedback('Preencha os campos obrigatórios destacados em vermelho.');
+      setFormFeedback(t.requiredFieldsError);
       return;
     }
 
     const parsedTags = itemTags
       .split(',')
-      .map((t) => t.trim())
+      .map((tag) => tag.trim())
       .filter(Boolean);
 
     try {
@@ -360,7 +388,7 @@ export function App() {
           tags: parsedTags,
         });
         setItems((prev) => prev.map((it) => (it.id === editingId ? updated : it)));
-        setFormFeedback('Credencial atualizada com sucesso.');
+        setFormFeedback(t.credentialUpdated);
       } else {
         const created = await addLoginItem({
           title: itemTitle.trim(),
@@ -371,7 +399,7 @@ export function App() {
           tags: parsedTags,
         });
         setItems((prev) => [created, ...prev]);
-        setFormFeedback('Credencial salva no cofre.');
+        setFormFeedback(t.credentialSaved);
       }
 
       setEditingId(null);
@@ -385,7 +413,7 @@ export function App() {
       setFormErrors({});
       window.setTimeout(() => setFormFeedback(null), 3000);
     } catch (err) {
-      setFormFeedback(`Erro ao salvar credencial: ${String(err)}`);
+      setFormFeedback(String(err));
     }
   };
 
@@ -398,7 +426,7 @@ export function App() {
       }
       setConfirmDeleteId(null);
     } catch (err) {
-      setFormFeedback(`Erro ao excluir credencial: ${String(err)}`);
+      setFormFeedback(String(err));
     }
   };
 
@@ -426,20 +454,33 @@ export function App() {
     setFormFeedback(null);
   };
 
+  const cycleLocale = () => {
+    const order: Locale[] = ['pt-BR', 'en', 'es'];
+    const next = order[(order.indexOf(locale) + 1) % order.length];
+    setLocale(next);
+  };
+
   return (
     <div className="min-h-screen bg-[var(--bg)] text-[var(--text)]">
       {!isUnlocked ? (
-        /* AUTH VIEW */
         <div className="flex min-h-screen flex-col items-center justify-center px-4 py-16">
           <div className="mb-4 flex items-center gap-2">
             <button
               type="button"
               onClick={() => setTheme(theme === 'black' ? 'white' : 'black')}
               className="pangolin-btn pangolin-btn-secondary pangolin-btn-sm"
-              aria-label="Alternar tema Black/White"
             >
               {theme === 'black' ? <Sun size={14} /> : <Moon size={14} />}
-              {theme === 'black' ? 'Modo White' : 'Modo Black'}
+              {theme === 'black' ? t.modeWhite : t.modeBlack}
+            </button>
+            <button
+              type="button"
+              onClick={cycleLocale}
+              className="pangolin-btn pangolin-btn-secondary pangolin-btn-sm"
+              aria-label="Switch language"
+            >
+              <Globe size={14} />
+              {LOCALE_LABELS[locale]}
             </button>
           </div>
 
@@ -455,9 +496,7 @@ export function App() {
                   <h1 className="text-[1.35rem] font-bold leading-[1.25] text-[var(--text)]">
                     Pangolin Vault
                   </h1>
-                  <p className="text-[0.85rem] leading-[1.45] text-[var(--muted)]">
-                    Zero-Knowledge · Criptografia Local
-                  </p>
+                  <p className="text-[0.85rem] leading-[1.45] text-[var(--muted)]">{t.subtitle}</p>
                 </div>
               </div>
               <span className="font-pangolin-mono text-[0.72rem] text-[var(--muted)]">
@@ -465,36 +504,68 @@ export function App() {
               </span>
             </div>
 
-            <div className="flex flex-col gap-1.5 pt-1">
-              <label htmlFor="masterPw" className="text-[0.85rem] font-medium text-[var(--text)]">
-                Senha Mestre
-              </label>
-              <div className="relative flex items-center">
-                <input
-                  ref={masterPwInputRef}
-                  id="masterPw"
-                  type={showMasterPw ? 'text' : 'password'}
-                  value={masterPw}
-                  onChange={(e) => {
-                    setMasterPw(e.target.value);
-                    if (authInvalid) setAuthInvalid(false);
-                  }}
-                  placeholder="Digite sua senha mestre"
-                  aria-invalid={authInvalid ? 'true' : 'false'}
-                  className={`pangolin-input w-full pr-10 ${showMasterPw ? 'font-pangolin-mono' : ''}`}
-                  autoFocus
-                  disabled={authBusy}
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowMasterPw((v) => !v)}
-                  aria-label={showMasterPw ? 'Ocultar senha mestre' : 'Revelar senha mestre'}
-                  className="absolute right-2 z-10 rounded p-1.5 text-[var(--muted)] transition-colors hover:text-[var(--text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-focus)]"
-                >
-                  {showMasterPw ? <EyeOff size={16} /> : <Eye size={16} />}
-                </button>
+            {!recoveryMode ? (
+              <div className="flex flex-col gap-1.5 pt-1">
+                <label htmlFor="masterPw" className="text-[0.85rem] font-medium text-[var(--text)]">
+                  {t.masterPassword}
+                </label>
+                <div className="relative flex items-center">
+                  <input
+                    ref={masterPwInputRef}
+                    id="masterPw"
+                    type={showMasterPw ? 'text' : 'password'}
+                    value={masterPw}
+                    onChange={(e) => {
+                      setMasterPw(e.target.value);
+                      if (authInvalid) setAuthInvalid(false);
+                    }}
+                    placeholder={t.masterPasswordPlaceholder}
+                    aria-invalid={authInvalid ? 'true' : 'false'}
+                    className={`pangolin-input w-full pr-10 ${showMasterPw ? 'font-pangolin-mono' : ''}`}
+                    autoFocus
+                    disabled={authBusy}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowMasterPw((v) => !v)}
+                    className="absolute right-2 z-10 rounded p-1.5 text-[var(--muted)] transition-colors hover:text-[var(--text)]"
+                  >
+                    {showMasterPw ? <EyeOff size={16} /> : <Eye size={16} />}
+                  </button>
+                </div>
               </div>
-            </div>
+            ) : (
+              <div className="flex flex-col gap-2 pt-1">
+                <div className="flex flex-col gap-1">
+                  <label htmlFor="recoveryInput" className="text-[0.85rem] font-medium text-[var(--text)]">
+                    {t.recoveryKeyLabel}
+                  </label>
+                  <input
+                    id="recoveryInput"
+                    type="text"
+                    value={recoveryInput}
+                    onChange={(e) => setRecoveryInput(e.target.value)}
+                    placeholder={t.recoveryKeyPlaceholder}
+                    className="pangolin-input font-pangolin-mono text-[0.85rem]"
+                    disabled={authBusy}
+                  />
+                </div>
+                <div className="flex flex-col gap-1">
+                  <label htmlFor="newRecoveryPw" className="text-[0.85rem] font-medium text-[var(--text)]">
+                    {t.newMasterPwLabel}
+                  </label>
+                  <input
+                    id="newRecoveryPw"
+                    type="password"
+                    value={newRecoveryPw}
+                    onChange={(e) => setNewRecoveryPw(e.target.value)}
+                    placeholder={t.masterPasswordPlaceholder}
+                    className="pangolin-input"
+                    disabled={authBusy}
+                  />
+                </div>
+              </div>
+            )}
 
             <p
               id="authStatus"
@@ -519,18 +590,26 @@ export function App() {
                 className="pangolin-btn pangolin-btn-primary w-full"
               >
                 <KeyRound size={16} />
-                {authBusy ? 'Desbloqueando...' : 'Desbloquear'}
+                {authBusy ? t.unlocking : recoveryMode ? t.recoverVaultBtn : t.unlock}
               </button>
             </div>
-            <p className="text-center text-[0.75rem] text-[var(--muted)]">
-              Pressione Enter para desbloquear · Argon2id + XChaCha20-Poly1305
-            </p>
+
+            <button
+              type="button"
+              onClick={() => {
+                setRecoveryMode((m) => !m);
+                setAuthInvalid(false);
+              }}
+              className="text-center text-[0.78rem] text-[var(--muted)] hover:text-[var(--text)] hover:underline"
+            >
+              {recoveryMode ? t.backToUnlock : t.recoverWithKey}
+            </button>
+
+            <p className="text-center text-[0.75rem] text-[var(--muted)]">{t.authFooter}</p>
           </form>
         </div>
       ) : (
-        /* VAULT VIEW */
         <div className="flex min-h-screen flex-col">
-          {/* .topbar: 56px fixed height, Liquid Glass bar */}
           <header className="pangolin-glass-bar sticky top-0 z-30 flex min-h-[56px] flex-wrap items-center justify-between gap-3 border-b px-5 py-2">
             <div className="flex items-center gap-3">
               <div className="flex items-center gap-2.5">
@@ -547,12 +626,12 @@ export function App() {
               </span>
               <span className="inline-flex items-center gap-1.5 text-[0.75rem] font-medium text-[var(--success)]">
                 <ShieldCheck size={14} />
-                Cofre sincronizado
+                {t.synced}
               </span>
             </div>
 
             <div className="flex flex-1 flex-wrap items-center justify-end gap-2.5">
-              <div className="relative min-w-[240px] flex-1 sm:max-w-[300px] sm:flex-initial">
+              <div className="relative min-w-[220px] flex-1 sm:max-w-[280px] sm:flex-initial">
                 <Search
                   size={15}
                   className="pointer-events-none absolute left-3 top-1/2 z-10 -translate-y-1/2 text-[var(--muted)]"
@@ -564,8 +643,7 @@ export function App() {
                   type="search"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Buscar credenciais (Ctrl+K)"
-                  aria-label="Buscar credenciais no cofre"
+                  placeholder={t.searchPlaceholder}
                   className="pangolin-input w-full py-[7px] pl-9 pr-8 text-[0.85rem]"
                 />
                 {searchQuery && (
@@ -575,8 +653,7 @@ export function App() {
                       setSearchQuery('');
                       searchInputRef.current?.focus();
                     }}
-                    aria-label="Limpar busca"
-                    className="absolute right-2 top-1/2 z-10 -translate-y-1/2 rounded p-1 text-[var(--muted)] hover:bg-[var(--secondary-hover)] hover:text-[var(--text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-focus)]"
+                    className="absolute right-2 top-1/2 z-10 -translate-y-1/2 rounded p-1 text-[var(--muted)] hover:bg-[var(--secondary-hover)] hover:text-[var(--text)]"
                   >
                     <X size={13} />
                   </button>
@@ -587,43 +664,48 @@ export function App() {
                 <button
                   type="button"
                   onClick={() => setPanelMode((m) => (m === 'audit' ? 'none' : 'audit'))}
-                  aria-pressed={panelMode === 'audit'}
                   className={`pangolin-btn pangolin-btn-sm ${
                     panelMode === 'audit' ? 'pangolin-btn-primary' : 'pangolin-btn-secondary'
                   }`}
                 >
-                  Auditoria
+                  {t.audit}
                 </button>
                 <button
                   type="button"
                   onClick={() => setPanelMode((m) => (m === 'generator' ? 'none' : 'generator'))}
-                  aria-pressed={panelMode === 'generator'}
                   className={`pangolin-btn pangolin-btn-sm ${
                     panelMode === 'generator' ? 'pangolin-btn-primary' : 'pangolin-btn-secondary'
                   }`}
                 >
-                  Gerador
+                  {t.generator}
                 </button>
                 <button
                   type="button"
                   onClick={() => setPanelMode((m) => (m === 'export' ? 'none' : 'export'))}
-                  aria-pressed={panelMode === 'export'}
                   className={`pangolin-btn pangolin-btn-sm ${
                     panelMode === 'export' ? 'pangolin-btn-primary' : 'pangolin-btn-secondary'
                   }`}
                 >
-                  Exportar
+                  {t.export}
                 </button>
                 <button
                   type="button"
                   onClick={() => setPanelMode((m) => (m === 'themes' ? 'none' : 'themes'))}
-                  aria-pressed={panelMode === 'themes'}
                   className={`pangolin-btn pangolin-btn-sm ${
                     panelMode === 'themes' ? 'pangolin-btn-primary' : 'pangolin-btn-secondary'
                   }`}
                 >
                   <Palette size={13} />
-                  Temas
+                  {t.themes}
+                </button>
+                <button
+                  type="button"
+                  onClick={cycleLocale}
+                  className="pangolin-btn pangolin-btn-secondary pangolin-btn-sm"
+                  aria-label="Switch language"
+                >
+                  <Globe size={13} />
+                  {LOCALE_LABELS[locale]}
                 </button>
                 <button
                   type="button"
@@ -631,22 +713,53 @@ export function App() {
                   className="pangolin-btn pangolin-btn-danger pangolin-btn-sm"
                 >
                   <Lock size={13} />
-                  Bloquear
+                  {t.lock}
                 </button>
               </div>
             </div>
           </header>
 
-          {/* Main Grid: 320px 1fr on >= 768px, gap 16px, padding 20px */}
+          {newVaultRecoveryKey && (
+            <div className="mx-5 mt-4 rounded-[12px] border border-[var(--warning)] bg-[var(--surface)] p-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-col gap-1">
+                  <strong className="text-[0.95rem] text-[var(--text)]">
+                    {t.recoveryBannerTitle}
+                  </strong>
+                  <p className="text-[0.82rem] text-[var(--muted)]">{t.recoveryBannerDesc}</p>
+                  <code className="font-pangolin-mono mt-1 rounded bg-[var(--well-bg)] px-3 py-2 text-[0.85rem] text-[var(--text)]">
+                    {newVaultRecoveryKey}
+                  </code>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyPanelText(newVaultRecoveryKey)}
+                    className="pangolin-btn pangolin-btn-secondary pangolin-btn-sm"
+                  >
+                    <Copy size={13} />
+                    {panelCopied ? t.copied : t.copyPassword}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setNewVaultRecoveryKey(null)}
+                    className="pangolin-btn pangolin-btn-primary pangolin-btn-sm"
+                  >
+                    {t.recoverySavedBtn}
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
           <main className="grid grid-cols-1 gap-4 p-5 md:grid-cols-[320px_1fr]">
-            {/* Left Column: Add / Edit Credential Card */}
             <section
               aria-labelledby="form-heading"
               className="pangolin-glass-card flex flex-col gap-[10px] self-start rounded-[12px] p-[18px]"
             >
               <div className="flex items-center justify-between">
                 <h2 id="form-heading" className="text-[1.1rem] font-bold leading-[1.3] text-[var(--text)]">
-                  {editingId ? 'Editar Credencial' : 'Nova Credencial'}
+                  {editingId ? t.editCredential : t.newCredential}
                 </h2>
                 {editingId && (
                   <button
@@ -654,7 +767,7 @@ export function App() {
                     onClick={handleResetForm}
                     className="text-[0.75rem] font-medium text-[var(--muted)] hover:text-[var(--text)]"
                   >
-                    Cancelar edição
+                    {t.cancelEdit}
                   </button>
                 )}
               </div>
@@ -662,7 +775,7 @@ export function App() {
               <form onSubmit={handleFormSubmit} className="flex flex-col gap-[10px]" noValidate>
                 <div className="flex flex-col gap-1">
                   <label htmlFor="itemTitle" className="text-[0.85rem] text-[var(--muted)]">
-                    Título
+                    {t.titleLabel}
                   </label>
                   <input
                     id="itemTitle"
@@ -672,7 +785,7 @@ export function App() {
                       setItemTitle(e.target.value);
                       setFormErrors((prev) => ({ ...prev, title: false }));
                     }}
-                    placeholder="Ex: GitHub Enterprise"
+                    placeholder="GitHub"
                     aria-invalid={formErrors.title ? 'true' : 'false'}
                     className="pangolin-input"
                   />
@@ -680,7 +793,7 @@ export function App() {
 
                 <div className="flex flex-col gap-1">
                   <label htmlFor="itemUser" className="text-[0.85rem] text-[var(--muted)]">
-                    Usuário ou E-mail
+                    {t.usernameLabel}
                   </label>
                   <input
                     id="itemUser"
@@ -690,7 +803,7 @@ export function App() {
                       setItemUser(e.target.value);
                       setFormErrors((prev) => ({ ...prev, username: false }));
                     }}
-                    placeholder="dev@empresa.com"
+                    placeholder="dev@company.com"
                     aria-invalid={formErrors.username ? 'true' : 'false'}
                     className="pangolin-input"
                   />
@@ -698,7 +811,7 @@ export function App() {
 
                 <div className="flex flex-col gap-1">
                   <label htmlFor="itemDomain" className="text-[0.85rem] text-[var(--muted)]">
-                    Domínio / Origem
+                    {t.domainLabel}
                   </label>
                   <input
                     id="itemDomain"
@@ -716,7 +829,7 @@ export function App() {
 
                 <div className="flex flex-col gap-1">
                   <label htmlFor="itemPass" className="text-[0.85rem] text-[var(--muted)]">
-                    Senha
+                    {t.passwordLabel}
                   </label>
                   <div className="input-group relative flex items-center">
                     <input
@@ -735,8 +848,7 @@ export function App() {
                       <button
                         type="button"
                         onClick={() => setShowFormPass((v) => !v)}
-                        aria-label={showFormPass ? 'Ocultar senha do formulário' : 'Revelar senha do formulário'}
-                        className="rounded p-1.5 text-[var(--muted)] hover:bg-[var(--secondary-hover)] hover:text-[var(--text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-focus)]"
+                        className="rounded p-1.5 text-[var(--muted)] hover:bg-[var(--secondary-hover)] hover:text-[var(--text)]"
                       >
                         {showFormPass ? <EyeOff size={15} /> : <Eye size={15} />}
                       </button>
@@ -748,9 +860,7 @@ export function App() {
                           setShowFormPass(true);
                           setFormErrors((prev) => ({ ...prev, password: false }));
                         }}
-                        aria-label="Gerar senha forte para o formulário"
-                        title="Gerar senha forte"
-                        className="rounded p-1.5 text-[var(--text)] hover:bg-[var(--secondary-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-focus)]"
+                        className="rounded p-1.5 text-[var(--text)] hover:bg-[var(--secondary-hover)]"
                       >
                         <RefreshCw size={15} />
                       </button>
@@ -765,7 +875,7 @@ export function App() {
 
                 <div className="flex flex-col gap-1">
                   <label htmlFor="itemTotp" className="text-[0.85rem] text-[var(--muted)]">
-                    Segredo TOTP (opcional)
+                    {t.totpLabel}
                   </label>
                   <input
                     id="itemTotp"
@@ -779,14 +889,14 @@ export function App() {
 
                 <div className="flex flex-col gap-1">
                   <label htmlFor="itemTags" className="text-[0.85rem] text-[var(--muted)]">
-                    Tags (separadas por vírgula)
+                    {t.tagsLabel}
                   </label>
                   <input
                     id="itemTags"
                     type="text"
                     value={itemTags}
                     onChange={(e) => setItemTags(e.target.value)}
-                    placeholder="infra, trabalho"
+                    placeholder="infra, work"
                     className="pangolin-input"
                   />
                 </div>
@@ -805,50 +915,43 @@ export function App() {
 
                 <div className="flex items-center gap-2 pt-1">
                   <button type="submit" className="pangolin-btn pangolin-btn-primary flex-1">
-                    {editingId ? 'Atualizar Credencial' : 'Salvar Credencial'}
+                    {editingId ? t.updateCredential : t.saveCredential}
                   </button>
                   <button
                     type="button"
                     onClick={handleResetForm}
                     className="pangolin-btn pangolin-btn-secondary"
                   >
-                    Limpar
+                    {t.clear}
                   </button>
                 </div>
               </form>
             </section>
 
-            {/* Right Column: Credential List Card */}
             <section
               aria-labelledby="vault-list-heading"
               className="pangolin-glass-card flex min-w-0 flex-col gap-[10px] rounded-[12px] p-[18px]"
             >
               <div className="flex items-center justify-between gap-2">
                 <h2 id="vault-list-heading" className="text-[1.1rem] font-bold leading-[1.3] text-[var(--text)]">
-                  Cofre de Credenciais
+                  {t.vaultHeading}
                 </h2>
                 <span className="font-pangolin-mono text-[0.75rem] text-[var(--muted)]">
-                  {filteredItems.length} {filteredItems.length === 1 ? 'item' : 'itens'}
+                  {filteredItems.length} {filteredItems.length === 1 ? t.itemSingular : t.itemPlural}
                 </span>
               </div>
 
               {filteredItems.length === 0 ? (
                 <div className="pangolin-glass-well flex flex-col items-center justify-center gap-3 rounded-[8px] px-6 py-12 text-center">
-                  <p className="text-[0.95rem] font-medium text-[var(--text)]">
-                    Nenhuma credencial encontrada
-                  </p>
-                  <p className="text-[0.85rem] text-[var(--muted)]">
-                    {searchQuery
-                      ? `Nenhum item corresponde a "${searchQuery}".`
-                      : 'Adicione sua primeira credencial no formulário ao lado.'}
-                  </p>
+                  <p className="text-[0.95rem] font-medium text-[var(--text)]">{t.emptyTitle}</p>
+                  <p className="text-[0.85rem] text-[var(--muted)]">{t.emptyHint}</p>
                   {searchQuery && (
                     <button
                       type="button"
                       onClick={() => setSearchQuery('')}
                       className="pangolin-btn pangolin-btn-secondary pangolin-btn-sm"
                     >
-                      Limpar busca
+                      {t.clearSearch}
                     </button>
                   )}
                 </div>
@@ -872,8 +975,7 @@ export function App() {
                             <button
                               type="button"
                               onClick={() => handleLoadForEdit(item)}
-                              className="truncate text-left text-[0.95rem] font-semibold text-[var(--text)] hover:underline focus-visible:outline-none focus-visible:underline"
-                              title="Clique para editar credencial"
+                              className="truncate text-left text-[0.95rem] font-semibold text-[var(--text)] hover:underline"
                             >
                               {item.title}
                             </button>
@@ -904,12 +1006,7 @@ export function App() {
                                     [item.id]: !prev[item.id],
                                   }))
                                 }
-                                aria-label={
-                                  isRevealed
-                                    ? `Ocultar senha de ${item.title}`
-                                    : `Revelar senha de ${item.title}`
-                                }
-                                className="rounded p-1 text-[var(--muted)] hover:bg-[var(--secondary-hover)] hover:text-[var(--text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-focus)]"
+                                className="rounded p-1 text-[var(--muted)] hover:bg-[var(--secondary-hover)] hover:text-[var(--text)]"
                               >
                                 {isRevealed ? <EyeOff size={13} /> : <Eye size={13} />}
                               </button>
@@ -933,19 +1030,15 @@ export function App() {
                           <button
                             type="button"
                             onClick={() => handleCopyPassword(item.id, item.password)}
-                            aria-label={`Copiar senha de ${item.title}`}
                             className="pangolin-btn pangolin-btn-secondary pangolin-btn-sm"
                             style={
                               isCopied
-                                ? {
-                                    color: 'var(--success)',
-                                    borderColor: 'var(--success)',
-                                  }
+                                ? { color: 'var(--success)', borderColor: 'var(--success)' }
                                 : undefined
                             }
                           >
                             {isCopied ? <Check size={13} /> : <Copy size={13} />}
-                            {isCopied ? `Copiado (${copiedTimer.seconds}s)` : 'Copiar Senha'}
+                            {isCopied ? `${t.copied} (${copiedTimer.seconds}s)` : t.copyPassword}
                           </button>
 
                           {isConfirmingDelete ? (
@@ -953,28 +1046,26 @@ export function App() {
                               <button
                                 type="button"
                                 onClick={() => void handleDeleteItem(item.id)}
-                                aria-label={`Confirmar exclusão de ${item.title}`}
                                 className="pangolin-btn pangolin-btn-danger pangolin-btn-sm"
                               >
-                                Confirmar
+                                {t.confirm}
                               </button>
                               <button
                                 type="button"
                                 onClick={() => setConfirmDeleteId(null)}
                                 className="pangolin-btn pangolin-btn-secondary pangolin-btn-sm"
                               >
-                                Cancelar
+                                {t.cancel}
                               </button>
                             </div>
                           ) : (
                             <button
                               type="button"
                               onClick={() => setConfirmDeleteId(item.id)}
-                              aria-label={`Excluir ${item.title}`}
                               className="pangolin-btn pangolin-btn-danger pangolin-btn-sm"
                             >
                               <Trash2 size={13} />
-                              Excluir
+                              {t.delete}
                             </button>
                           )}
                         </div>
@@ -985,20 +1076,18 @@ export function App() {
               )}
             </section>
 
-            {/* Dynamic Output Panel (#panelOutput) */}
             {panelMode !== 'none' && (
               <section
                 ref={panelOutputRef}
                 id="panelOutput"
-                aria-label="Painel de ferramentas e configurações"
                 className="pangolin-glass-card col-span-full flex flex-col gap-3 rounded-[12px] p-[18px]"
               >
                 <div className="flex items-center justify-between gap-3 border-b border-[var(--border-subtle)] pb-3">
                   <h3 className="text-[1.1rem] font-bold leading-[1.3] text-[var(--text)]">
-                    {panelMode === 'generator' && 'Gerador de Senhas Criptográfico'}
-                    {panelMode === 'audit' && 'Auditoria de Segurança do Cofre'}
-                    {panelMode === 'export' && 'Backup Criptografado (Zero-Knowledge JSON)'}
-                    {panelMode === 'themes' && 'Aparência & Temas Personalizados'}
+                    {panelMode === 'generator' && t.generatorPanelTitle}
+                    {panelMode === 'audit' && t.auditPanelTitle}
+                    {panelMode === 'export' && t.exportPanelTitle}
+                    {panelMode === 'themes' && t.themesPanelTitle}
                   </h3>
                   <button
                     type="button"
@@ -1006,7 +1095,7 @@ export function App() {
                     className="pangolin-btn pangolin-btn-secondary pangolin-btn-sm"
                   >
                     <X size={13} />
-                    Fechar (Esc)
+                    {t.closeEsc}
                   </button>
                 </div>
 
@@ -1014,16 +1103,13 @@ export function App() {
                   <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                     <div className="pangolin-glass-well flex flex-col gap-3 rounded-[8px] p-4">
                       <h4 className="text-[0.95rem] font-semibold text-[var(--text)]">
-                        Paleta Padrão (Black or White)
+                        {t.defaultPaletteTitle}
                       </h4>
-                      <p className="text-[0.82rem] text-[var(--muted)]">
-                        Alterne entre o modo monocromático escuro (Black) e claro (White).
-                      </p>
+                      <p className="text-[0.82rem] text-[var(--muted)]">{t.defaultPaletteDesc}</p>
                       <div className="flex flex-wrap gap-2 pt-1">
                         <button
                           type="button"
                           onClick={() => setTheme('black')}
-                          aria-pressed={theme === 'black'}
                           className={`pangolin-btn pangolin-btn-sm ${
                             theme === 'black' ? 'pangolin-btn-primary' : 'pangolin-btn-secondary'
                           }`}
@@ -1034,7 +1120,6 @@ export function App() {
                         <button
                           type="button"
                           onClick={() => setTheme('white')}
-                          aria-pressed={theme === 'white'}
                           className={`pangolin-btn pangolin-btn-sm ${
                             theme === 'white' ? 'pangolin-btn-primary' : 'pangolin-btn-secondary'
                           }`}
@@ -1048,15 +1133,12 @@ export function App() {
                     <div className="pangolin-glass-well flex flex-col justify-between gap-3 rounded-[8px] p-4">
                       <div className="flex flex-col gap-1.5">
                         <h4 className="text-[0.95rem] font-semibold text-[var(--text)]">
-                          Temas Personalizados
+                          {t.customThemesTitle}
                         </h4>
-                        <p className="text-[0.82rem] text-[var(--muted)]">
-                          Nenhum tema personalizado configurado no momento. Esta área está pronta
-                          para importar e aplicar novos temas personalizados futuramente.
-                        </p>
+                        <p className="text-[0.82rem] text-[var(--muted)]">{t.customThemesDesc}</p>
                       </div>
                       <div className="rounded-[6px] border border-dashed border-[var(--border)] px-3 py-2.5 text-center text-[0.78rem] text-[var(--muted)]">
-                        Slot de Temas Personalizados (em breve)
+                        {t.customThemesSlot}
                       </div>
                     </div>
                   </div>
@@ -1076,7 +1158,7 @@ export function App() {
                           className="pangolin-btn pangolin-btn-secondary pangolin-btn-sm"
                         >
                           <RefreshCw size={14} />
-                          Gerar Nova
+                          {t.generateNew}
                         </button>
                         <button
                           type="button"
@@ -1089,7 +1171,7 @@ export function App() {
                           }
                         >
                           {panelCopied ? <Check size={14} /> : <Copy size={14} />}
-                          {panelCopied ? 'Copiado' : 'Copiar Senha'}
+                          {panelCopied ? t.copied : t.copyPassword}
                         </button>
                         <button
                           type="button"
@@ -1099,7 +1181,7 @@ export function App() {
                           }}
                           className="pangolin-btn pangolin-btn-primary pangolin-btn-sm"
                         >
-                          Usar no Formulário
+                          {t.useInForm}
                         </button>
                       </div>
                     </div>
@@ -1107,10 +1189,10 @@ export function App() {
                     <div className="pangolin-glass-well flex flex-col gap-2.5 rounded-[8px] p-3">
                       <div className="flex items-center justify-between text-[0.85rem]">
                         <label htmlFor="genLength" className="text-[var(--text)]">
-                          Comprimento
+                          {t.lengthLabel}
                         </label>
                         <span className="font-pangolin-mono font-semibold text-[var(--text)]">
-                          {genOpts.length} caracteres
+                          {genOpts.length} {t.charsUnit}
                         </span>
                       </div>
                       <input
@@ -1127,10 +1209,10 @@ export function App() {
 
                       <div className="grid grid-cols-2 gap-2 pt-1 text-[0.85rem]">
                         {[
-                          { key: 'uppercase', label: 'Maiúsculas (A–Z)' },
-                          { key: 'lowercase', label: 'Minúsculas (a–z)' },
-                          { key: 'numbers', label: 'Números (0–9)' },
-                          { key: 'symbols', label: 'Símbolos (!@#)' },
+                          { key: 'uppercase', label: t.uppercase },
+                          { key: 'lowercase', label: t.lowercase },
+                          { key: 'numbers', label: t.numbers },
+                          { key: 'symbols', label: t.symbols },
                         ].map((opt) => (
                           <label
                             key={opt.key}
@@ -1164,9 +1246,7 @@ export function App() {
                           }
                           className="accent-[var(--primary)]"
                         />
-                        <span>
-                          Excluir caracteres ambíguos (<span className="font-pangolin-mono">0/O, 1/l/I</span>)
-                        </span>
+                        <span>{t.excludeAmbiguous}</span>
                       </label>
                     </div>
                   </div>
@@ -1176,13 +1256,13 @@ export function App() {
                   <div className="flex flex-col gap-3">
                     <div className="pangolin-glass-well flex flex-wrap items-center gap-6 rounded-[8px] px-4 py-3 text-[0.85rem]">
                       <div>
-                        <span className="text-[var(--muted)]">Total analisado: </span>
+                        <span className="text-[var(--muted)]">{t.totalAnalyzed} </span>
                         <strong className="font-pangolin-mono text-[var(--text)]">
                           {auditSummary.totalItems}
                         </strong>
                       </div>
                       <div>
-                        <span className="text-[var(--muted)]">Senhas fracas (&lt; 50 bits): </span>
+                        <span className="text-[var(--muted)]">{t.weakPasswords} </span>
                         <strong
                           className="font-pangolin-mono"
                           style={{ color: auditSummary.weakCount > 0 ? 'var(--danger)' : 'var(--success)' }}
@@ -1191,7 +1271,7 @@ export function App() {
                         </strong>
                       </div>
                       <div>
-                        <span className="text-[var(--muted)]">Senhas reutilizadas: </span>
+                        <span className="text-[var(--muted)]">{t.reusedPasswords} </span>
                         <strong
                           className="font-pangolin-mono"
                           style={{ color: auditSummary.reusedCount > 0 ? 'var(--warning)' : 'var(--success)' }}
@@ -1200,7 +1280,7 @@ export function App() {
                         </strong>
                       </div>
                       <div>
-                        <span className="text-[var(--muted)]">Sem TOTP (2FA): </span>
+                        <span className="text-[var(--muted)]">{t.noTotp} </span>
                         <strong className="font-pangolin-mono text-[var(--text)]">
                           {auditSummary.missingTotpCount}
                         </strong>
@@ -1227,13 +1307,6 @@ export function App() {
                                   {finding.title}
                                 </span>
                               </div>
-                              <p className="mt-0.5 text-[0.75rem] text-[var(--muted)]">
-                                {finding.isWeak ? 'Senha fraca' : 'Entropia adequada'}
-                                <span aria-hidden="true"> · </span>
-                                {finding.isReused ? 'Senha reutilizada' : 'Senha única'}
-                                <span aria-hidden="true"> · </span>
-                                {finding.missingTotp ? 'Sem TOTP' : 'TOTP ativo'}
-                              </p>
                               <div className="mt-1.5">
                                 <EntropyMeter bits={finding.bits} />
                               </div>
@@ -1244,38 +1317,19 @@ export function App() {
                                 onClick={() => handleLoadForEdit(targetItem)}
                                 className="pangolin-btn pangolin-btn-secondary pangolin-btn-sm"
                               >
-                                Corrigir
+                                {t.fix}
                               </button>
                             )}
                           </div>
                         );
                       })}
                     </div>
-
-                    <pre className="font-pangolin-mono pangolin-glass-well overflow-x-auto rounded-[8px] p-3 text-[0.8rem] text-[var(--muted)]">
-                      <code>
-                        {JSON.stringify(
-                          {
-                            auditTimestamp: new Date().toISOString(),
-                            totalItems: auditSummary.totalItems,
-                            weakItems: auditSummary.weakCount,
-                            reusedPasswords: auditSummary.reusedCount,
-                            missingTotp: auditSummary.missingTotpCount,
-                          },
-                          null,
-                          2
-                        )}
-                      </code>
-                    </pre>
                   </div>
                 )}
 
                 {panelMode === 'export' && (
                   <div className="flex flex-col gap-3">
-                    <p className="text-[0.85rem] text-[var(--muted)]">
-                      O payload abaixo é selado localmente antes de qualquer exportação. A chave
-                      mestre nunca sai do dispositivo.
-                    </p>
+                    <p className="text-[0.85rem] text-[var(--muted)]">{t.exportDesc}</p>
                     <pre className="font-pangolin-mono pangolin-glass-well max-h-[260px] overflow-auto rounded-[8px] p-3 text-[0.8rem] leading-relaxed text-[var(--text)]">
                       <code>{encryptedPayload}</code>
                     </pre>
@@ -1291,7 +1345,7 @@ export function App() {
                         }
                       >
                         {panelCopied ? <Check size={14} /> : <Copy size={14} />}
-                        {panelCopied ? 'JSON Copiado' : 'Copiar JSON'}
+                        {panelCopied ? t.jsonCopied : t.copyJson}
                       </button>
                       <button
                         type="button"
@@ -1299,7 +1353,7 @@ export function App() {
                         className="pangolin-btn pangolin-btn-primary pangolin-btn-sm"
                       >
                         <Download size={14} />
-                        Baixar .json
+                        {t.downloadJson}
                       </button>
                     </div>
                   </div>

@@ -17,6 +17,7 @@ use crate::error::{Result, VaultError};
 const AUTH_KEY_INFO: &[u8] = b"pangolin-auth-key-v1";
 const MEK_INFO: &[u8] = b"pangolin-mek-v1";
 const WRAP_AAD: &[u8] = b"pangolin:vault-key-wrap:v1";
+const RECOVERY_WRAP_AAD: &[u8] = b"pangolin:vault-key-recovery-wrap:v1";
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 pub struct KdfParams {
@@ -87,6 +88,48 @@ pub struct MasterEncryptionKey(SecretBytes32);
 
 #[derive(Clone, Zeroize, ZeroizeOnDrop, Debug)]
 pub struct VaultKey(SecretBytes32);
+
+#[derive(Clone, Zeroize, ZeroizeOnDrop, Debug)]
+pub struct RecoveryKey(SecretBytes32);
+
+impl RecoveryKey {
+    pub fn generate() -> Self {
+        Self(SecretBytes32::random())
+    }
+
+    pub fn to_formatted(&self) -> String {
+        let encoded = data_encoding::BASE32_NOPAD.encode(self.0.as_bytes());
+        encoded
+            .as_bytes()
+            .chunks(4)
+            .map(|c| std::str::from_utf8(c).unwrap_or_default())
+            .collect::<Vec<_>>()
+            .join("-")
+    }
+
+    pub fn from_formatted(input: &str) -> Result<Self> {
+        let clean: String = input
+            .chars()
+            .filter(|c| !c.is_whitespace() && *c != '-')
+            .map(|c| c.to_ascii_uppercase())
+            .collect();
+        let mut bytes = data_encoding::BASE32_NOPAD
+            .decode(clean.as_bytes())
+            .map_err(|_| VaultError::InvalidLength)?;
+        if bytes.len() != 32 {
+            bytes.zeroize();
+            return Err(VaultError::InvalidLength);
+        }
+        let mut key = [0u8; 32];
+        key.copy_from_slice(&bytes);
+        bytes.zeroize();
+        Ok(Self(SecretBytes32::new(key)))
+    }
+
+    pub fn as_bytes(&self) -> &[u8; 32] {
+        self.0.as_bytes()
+    }
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct WrappedVaultKey {
@@ -168,6 +211,45 @@ impl VaultKey {
             .try_into()
             .map_err(|_| VaultError::InvalidLength)?;
         let mut pt = aead_decrypt(mek.0.as_bytes(), &nonce, &ciphertext, WRAP_AAD)?;
+        if pt.len() != 32 {
+            pt.zeroize();
+            return Err(VaultError::InvalidLength);
+        }
+        let mut key = [0u8; 32];
+        key.copy_from_slice(&pt);
+        pt.zeroize();
+        Ok(Self(SecretBytes32::new(key)))
+    }
+
+    pub fn wrap_with_recovery_key(&self, recovery_key: &RecoveryKey) -> Result<WrappedVaultKey> {
+        let (nonce, ciphertext) = aead_encrypt(
+            recovery_key.as_bytes(),
+            self.0.as_bytes(),
+            RECOVERY_WRAP_AAD,
+        )?;
+        Ok(WrappedVaultKey {
+            version: 1,
+            nonce_b64: B64.encode(nonce),
+            ciphertext_b64: B64.encode(ciphertext),
+        })
+    }
+
+    pub fn unwrap_with_recovery_key(
+        wrapped: &WrappedVaultKey,
+        recovery_key: &RecoveryKey,
+    ) -> Result<Self> {
+        let nonce_vec = B64
+            .decode(&wrapped.nonce_b64)
+            .map_err(|_| VaultError::Decryption)?;
+        if nonce_vec.len() != 24 {
+            return Err(VaultError::InvalidLength);
+        }
+        let mut nonce = [0u8; 24];
+        nonce.copy_from_slice(&nonce_vec);
+        let ciphertext = B64
+            .decode(&wrapped.ciphertext_b64)
+            .map_err(|_| VaultError::Decryption)?;
+        let mut pt = aead_decrypt(recovery_key.as_bytes(), &nonce, &ciphertext, RECOVERY_WRAP_AAD)?;
         if pt.len() != 32 {
             pt.zeroize();
             return Err(VaultError::InvalidLength);

@@ -1,4 +1,6 @@
-# Pangolin — Zero-Knowledge Password Manager (`v0.1.0`)
+# Pangolin — Zero-Knowledge Password Manager (`v0.2.0`)
+
+**Português (BR)** · [English](README.en.md) · [Español](README.es.md)
 
 Monorepo open-source em **Rust + TypeScript** para um gerenciador de senhas **Zero-Knowledge** multiplataforma com núcleo criptográfico compartilhado, aplicativo desktop Tauri v2, extensão de navegador, daemon local e servidor de sincronização.
 

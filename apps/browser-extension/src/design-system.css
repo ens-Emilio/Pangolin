@@ -1,20 +1,20 @@
 @import "tailwindcss";
 
 :root {
-  --bg: #0f1117;
-  --surface: rgba(23, 26, 35, 0.72);
-  --surface-solid: #171a23;
-  --surface-hover: rgba(38, 43, 56, 0.68);
-  --border: rgba(255, 255, 255, 0.11);
-  --border-subtle: rgba(255, 255, 255, 0.07);
-  --border-focus: #3b82f6;
+  --bg: #000000;
+  --surface: rgba(14, 14, 14, 0.86);
+  --surface-solid: #0e0e0e;
+  --surface-hover: rgba(32, 32, 32, 0.78);
+  --border: rgba(255, 255, 255, 0.16);
+  --border-subtle: rgba(255, 255, 255, 0.09);
+  --border-focus: #ffffff;
   --glass-highlight: rgba(255, 255, 255, 0.14);
-  --text: #e6e8ef;
-  --muted: #9aa3b2;
-  --primary: #3b82f6;
-  --primary-hover: #2563eb;
-  --secondary: rgba(255, 255, 255, 0.06);
-  --secondary-hover: rgba(255, 255, 255, 0.12);
+  --text: #ffffff;
+  --muted: #a1a1aa;
+  --primary: #ffffff;
+  --primary-hover: #e4e4e7;
+  --secondary: rgba(255, 255, 255, 0.07);
+  --secondary-hover: rgba(255, 255, 255, 0.14);
   --danger: #ef4444;
   --danger-hover: #dc2626;
   --warning: #f59e0b;

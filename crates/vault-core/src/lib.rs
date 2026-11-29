@@ -9,7 +9,7 @@ pub use audit::{audit_vault_items, evaluate_password_strength, AuditFinding, Aud
 pub use crypto::{
     aead_decrypt, aead_encrypt, derive_key_bundle, derive_master_key, expand_master_key,
     generate_salt, AuthKey, DerivedKeyBundle, KdfParams, MasterEncryptionKey, MasterKey,
-    SecretBytes32, VaultKey, WrappedVaultKey,
+    RecoveryKey, SecretBytes32, VaultKey, WrappedVaultKey,
 };
 pub use error::{Result, VaultError};
 pub use generator::{generate_passphrase, generate_password, PasswordOptions};

@@ -1,24 +1,54 @@
+use std::fs;
+use std::path::PathBuf;
 use std::sync::Mutex;
 
 use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
 use chrono::Utc;
-use tauri::{State, WebviewWindow, Manager};
+use serde::{Deserialize, Serialize};
+use tauri::{Manager, State, WebviewWindow};
 use uuid::Uuid;
 use vault_core::{
     audit_vault_items, compute_totp, derive_key_bundle, generate_passphrase, generate_password,
-    generate_salt, AuditReport, EncryptedItem, KdfParams, LoginData, PasswordOptions,
-    TotpAlgorithm, TotpConfig, VaultExportBundle, VaultItem, VaultKey, WrappedVaultKey,
+    generate_salt, AuditReport, EncryptedItem, KdfParams, LoginData, PasswordOptions, RecoveryKey,
+    TotpAlgorithm, TotpConfig, VaultExportBundle, VaultItem, VaultItemPayload, VaultKey,
+    WrappedVaultKey,
 };
 use zeroize::Zeroize;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct PersistedVaultFile {
+    format_version: u8,
+    salt_b64: String,
+    kdf_params: KdfParams,
+    wrapped_vault_key: WrappedVaultKey,
+    #[serde(default)]
+    recovery_wrapped_vault_key: Option<WrappedVaultKey>,
+    items: Vec<EncryptedItem>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct VaultStatusResponse {
+    pub initialized: bool,
+    pub has_recovery_key: bool,
+    pub unlocked: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct CreateVaultResponse {
+    pub salt_b64: String,
+    pub recovery_key: String,
+}
 
 pub struct DesktopVaultState {
     inner: Mutex<VaultMemory>,
 }
 
 struct VaultMemory {
+    storage_path: Option<PathBuf>,
     salt_b64: Option<String>,
     kdf_params: KdfParams,
     wrapped_vault_key: Option<WrappedVaultKey>,
+    recovery_wrapped_vault_key: Option<WrappedVaultKey>,
     vault_key: Option<VaultKey>,
     encrypted_items: Vec<EncryptedItem>,
 }
@@ -27,9 +57,11 @@ impl Default for DesktopVaultState {
     fn default() -> Self {
         Self {
             inner: Mutex::new(VaultMemory {
+                storage_path: None,
                 salt_b64: None,
                 kdf_params: KdfParams::desktop_default(),
                 wrapped_vault_key: None,
+                recovery_wrapped_vault_key: None,
                 vault_key: None,
                 encrypted_items: Vec::new(),
             }),
@@ -37,11 +69,73 @@ impl Default for DesktopVaultState {
     }
 }
 
+impl VaultMemory {
+    fn persist(&self) -> Result<(), String> {
+        let Some(path) = &self.storage_path else {
+            return Ok(());
+        };
+        let (Some(salt_b64), Some(wrapped_vault_key)) =
+            (self.salt_b64.clone(), self.wrapped_vault_key.clone())
+        else {
+            return Ok(());
+        };
+
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
+
+        let payload = PersistedVaultFile {
+            format_version: 1,
+            salt_b64,
+            kdf_params: self.kdf_params,
+            wrapped_vault_key,
+            recovery_wrapped_vault_key: self.recovery_wrapped_vault_key.clone(),
+            items: self.encrypted_items.clone(),
+        };
+
+        let json = serde_json::to_vec_pretty(&payload).map_err(|e| e.to_string())?;
+        let tmp_path = path.with_extension("json.tmp");
+        fs::write(&tmp_path, &json).map_err(|e| e.to_string())?;
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = fs::set_permissions(&tmp_path, fs::Permissions::from_mode(0o600));
+        }
+
+        fs::rename(&tmp_path, path).map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    fn load_from_disk(&mut self, path: PathBuf) {
+        self.storage_path = Some(path.clone());
+        if let Ok(bytes) = fs::read(&path) {
+            if let Ok(file) = serde_json::from_slice::<PersistedVaultFile>(&bytes) {
+                self.salt_b64 = Some(file.salt_b64);
+                self.kdf_params = file.kdf_params;
+                self.wrapped_vault_key = Some(file.wrapped_vault_key);
+                self.recovery_wrapped_vault_key = file.recovery_wrapped_vault_key;
+                self.encrypted_items = file.items;
+            }
+        }
+    }
+}
+
+#[tauri::command]
+fn vault_status(state: State<'_, DesktopVaultState>) -> VaultStatusResponse {
+    let st = state.inner.lock().unwrap();
+    VaultStatusResponse {
+        initialized: st.salt_b64.is_some() && st.wrapped_vault_key.is_some(),
+        has_recovery_key: st.recovery_wrapped_vault_key.is_some(),
+        unlocked: st.vault_key.is_some(),
+    }
+}
+
 #[tauri::command]
 fn create_vault(
     mut master_password: String,
     state: State<'_, DesktopVaultState>,
-) -> Result<String, String> {
+) -> Result<CreateVaultResponse, String> {
     let salt = generate_salt();
     let params = KdfParams::desktop_default();
     let bundle = derive_key_bundle(master_password.as_bytes(), &salt, params);
@@ -49,16 +143,29 @@ fn create_vault(
     let bundle = bundle.map_err(|e| e.to_string())?;
 
     let vk = VaultKey::generate();
-    let wrapped = vk.wrap(&bundle.master_encryption_key).map_err(|e| e.to_string())?;
+    let wrapped = vk
+        .wrap(&bundle.master_encryption_key)
+        .map_err(|e| e.to_string())?;
+    let rk = RecoveryKey::generate();
+    let recovery_wrapped = vk
+        .wrap_with_recovery_key(&rk)
+        .map_err(|e| e.to_string())?;
+    let recovery_key_str = rk.to_formatted();
 
     let mut st = state.inner.lock().unwrap();
     let salt_b64 = B64.encode(salt);
     st.salt_b64 = Some(salt_b64.clone());
     st.kdf_params = params;
     st.wrapped_vault_key = Some(wrapped);
+    st.recovery_wrapped_vault_key = Some(recovery_wrapped);
     st.vault_key = Some(vk);
     st.encrypted_items.clear();
-    Ok(salt_b64)
+    st.persist()?;
+
+    Ok(CreateVaultResponse {
+        salt_b64,
+        recovery_key: recovery_key_str,
+    })
 }
 
 #[tauri::command]
@@ -68,14 +175,55 @@ fn unlock_vault(
 ) -> Result<bool, String> {
     let mut st = state.inner.lock().unwrap();
     let salt_b64 = st.salt_b64.as_ref().ok_or("vault not initialized")?;
-    let wrapped = st.wrapped_vault_key.as_ref().ok_or("vault not initialized")?;
+    let wrapped = st
+        .wrapped_vault_key
+        .as_ref()
+        .ok_or("vault not initialized")?;
     let salt = B64.decode(salt_b64).map_err(|e| e.to_string())?;
 
     let bundle = derive_key_bundle(master_password.as_bytes(), &salt, st.kdf_params);
     master_password.zeroize();
     let bundle = bundle.map_err(|e| e.to_string())?;
-    let vk = VaultKey::unwrap(wrapped, &bundle.master_encryption_key).map_err(|e| e.to_string())?;
+    let vk =
+        VaultKey::unwrap(wrapped, &bundle.master_encryption_key).map_err(|e| e.to_string())?;
     st.vault_key = Some(vk);
+    Ok(true)
+}
+
+#[tauri::command]
+fn unlock_with_recovery_key(
+    mut recovery_key: String,
+    mut new_master_password: String,
+    state: State<'_, DesktopVaultState>,
+) -> Result<bool, String> {
+    let mut st = state.inner.lock().unwrap();
+    let recovery_wrapped = st
+        .recovery_wrapped_vault_key
+        .as_ref()
+        .ok_or("recovery key not configured")?;
+
+    let rk = RecoveryKey::from_formatted(&recovery_key);
+    recovery_key.zeroize();
+    let rk = rk.map_err(|_| "invalid recovery key format".to_string())?;
+
+    let vk = VaultKey::unwrap_with_recovery_key(recovery_wrapped, &rk)
+        .map_err(|_| "invalid recovery key".to_string())?;
+
+    let new_salt = generate_salt();
+    let params = KdfParams::desktop_default();
+    let bundle = derive_key_bundle(new_master_password.as_bytes(), &new_salt, params);
+    new_master_password.zeroize();
+    let bundle = bundle.map_err(|e| e.to_string())?;
+
+    let new_wrapped = vk
+        .wrap(&bundle.master_encryption_key)
+        .map_err(|e| e.to_string())?;
+
+    st.salt_b64 = Some(B64.encode(new_salt));
+    st.kdf_params = params;
+    st.wrapped_vault_key = Some(new_wrapped);
+    st.vault_key = Some(vk);
+    st.persist()?;
     Ok(true)
 }
 
@@ -127,6 +275,7 @@ fn add_login_item(
     item.tags = tags;
     let enc = EncryptedItem::encrypt(&item, vk).map_err(|e| e.to_string())?;
     st.encrypted_items.push(enc);
+    st.persist()?;
     Ok(item)
 }
 
@@ -159,7 +308,7 @@ fn update_login_item(
     item.tags = tags;
     item.revision += 1;
     item.updated_at = Utc::now();
-    item.payload = vault_core::VaultItemPayload::Login(LoginData {
+    item.payload = VaultItemPayload::Login(LoginData {
         username,
         password,
         urls: if url.is_empty() { vec![] } else { vec![url] },
@@ -167,6 +316,7 @@ fn update_login_item(
         notes: None,
     });
     st.encrypted_items[pos] = EncryptedItem::encrypt(&item, vk).map_err(|e| e.to_string())?;
+    st.persist()?;
     Ok(item)
 }
 
@@ -176,11 +326,14 @@ fn delete_item(id: String, state: State<'_, DesktopVaultState>) -> Result<(), St
     let mut st = state.inner.lock().unwrap();
     let vk = st.vault_key.as_ref().ok_or("vault is locked")?;
     if let Some(pos) = st.encrypted_items.iter().position(|i| i.id == uuid) {
-        let mut item = st.encrypted_items[pos].decrypt(vk).map_err(|e| e.to_string())?;
+        let mut item = st.encrypted_items[pos]
+            .decrypt(vk)
+            .map_err(|e| e.to_string())?;
         item.deleted = true;
         item.revision += 1;
         item.updated_at = Utc::now();
         st.encrypted_items[pos] = EncryptedItem::encrypt(&item, vk).map_err(|e| e.to_string())?;
+        st.persist()?;
     }
     Ok(())
 }
@@ -224,7 +377,9 @@ fn audit_vault(state: State<'_, DesktopVaultState>) -> Result<AuditReport, Strin
 }
 
 #[tauri::command]
-fn export_encrypted_vault(state: State<'_, DesktopVaultState>) -> Result<VaultExportBundle, String> {
+fn export_encrypted_vault(
+    state: State<'_, DesktopVaultState>,
+) -> Result<VaultExportBundle, String> {
     let st = state.inner.lock().unwrap();
     let salt_b64 = st.salt_b64.clone().ok_or("vault not initialized")?;
     let wrapped_vault_key = st
@@ -243,7 +398,10 @@ fn export_encrypted_vault(state: State<'_, DesktopVaultState>) -> Result<VaultEx
 
 #[tauri::command]
 fn open_devtools(window: WebviewWindow) {
+    #[cfg(debug_assertions)]
     window.open_devtools();
+    #[cfg(not(debug_assertions))]
+    let _ = window;
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -251,18 +409,19 @@ pub fn run() {
     tauri::Builder::default()
         .manage(DesktopVaultState::default())
         .setup(|app| {
-            // Auto-open devtools on startup in debug builds
-            #[cfg(debug_assertions)]
-            {
-                if let Some(window) = app.get_webview_window("main") {
-                    window.open_devtools();
-                }
+            if let Ok(data_dir) = app.path().app_data_dir() {
+                let vault_path = data_dir.join("vault.pangolin.json");
+                let state = app.state::<DesktopVaultState>();
+                let mut st = state.inner.lock().unwrap();
+                st.load_from_disk(vault_path);
             }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            vault_status,
             create_vault,
             unlock_vault,
+            unlock_with_recovery_key,
             lock_vault_cmd,
             list_items,
             add_login_item,

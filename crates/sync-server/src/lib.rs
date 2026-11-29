@@ -113,6 +113,8 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/v1/auth/login", post(login))
         .route("/api/v1/auth/totp/setup", post(totp_setup))
         .route("/api/v1/auth/totp/enable", post(totp_enable))
+        .route("/api/v1/auth/webauthn/register", post(webauthn_register))
+        .route("/api/v1/auth/webauthn/credentials", get(webauthn_list))
         .route("/api/v1/sync", get(pull_sync).post(push_sync))
         .layer(CorsLayer::permissive())
         .with_state(state)
@@ -315,4 +317,46 @@ async fn push_sync(
         accepted,
         conflicts,
     }))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct WebAuthnRegisterRequest {
+    pub label: String,
+    pub credential_id_b64: String,
+    pub public_key_b64: String,
+}
+
+async fn webauthn_register(
+    State(state): State<AppState>,
+    AuthUser(claims): AuthUser,
+    Json(req): Json<WebAuthnRegisterRequest>,
+) -> Result<(StatusCode, Json<serde_json::Value>), (StatusCode, String)> {
+    let id = Uuid::new_v4().to_string();
+    let now = Utc::now().to_rfc3339();
+    state
+        .db
+        .add_webauthn_credential(
+            &id,
+            &claims.sub,
+            &req.label,
+            &req.credential_id_b64,
+            &req.public_key_b64,
+            &now,
+        )
+        .map_err(|e| (StatusCode::CONFLICT, e.to_string()))?;
+    Ok((
+        StatusCode::CREATED,
+        Json(serde_json::json!({ "id": id, "label": req.label })),
+    ))
+}
+
+async fn webauthn_list(
+    State(state): State<AppState>,
+    AuthUser(claims): AuthUser,
+) -> Result<Json<Vec<crate::db::WebAuthnCredentialRecord>>, (StatusCode, String)> {
+    let creds = state
+        .db
+        .list_webauthn_credentials(&claims.sub)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(Json(creds))
 }

@@ -43,18 +43,31 @@ function mapRustItemToUi(item: RustVaultItem): VaultItem {
   };
 }
 
-export async function unlockOrCreateVault(masterPassword: string): Promise<void> {
-  if (!isTauriRuntime()) return;
+export async function unlockOrCreateVault(
+  masterPassword: string
+): Promise<{ created: boolean; recoveryKey?: string }> {
+  if (!isTauriRuntime()) return { created: false };
   try {
     await invoke('unlock_vault', { masterPassword });
+    return { created: false };
   } catch (err) {
     const msg = String(err);
     if (msg.includes('not initialized')) {
-      await invoke('create_vault', { masterPassword });
-    } else {
-      throw err;
+      const res = await invoke<{ salt_b64: string; recovery_key: string }>('create_vault', {
+        masterPassword,
+      });
+      return { created: true, recoveryKey: res.recovery_key };
     }
+    throw err;
   }
+}
+
+export async function unlockWithRecoveryKey(
+  recoveryKey: string,
+  newMasterPassword: string
+): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await invoke('unlock_with_recovery_key', { recoveryKey, newMasterPassword });
 }
 
 export async function lockVaultBackend(): Promise<void> {
