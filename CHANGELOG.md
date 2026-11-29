@@ -3,6 +3,11 @@
 Todas as mudanças notáveis neste projeto serão documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [0.1.26] - 2026-11-29
+
+### Adicionado
+- **Módulo `vault-core::sync_providers`**: `LanPeerAnnouncement` para sync P2P/LAN (#66) e `SyncProviderConfig` para WebDAV / S3-compatible / LAN (#67).
+
 ## [0.1.25] - 2026-11-29
 
 ### Adicionado

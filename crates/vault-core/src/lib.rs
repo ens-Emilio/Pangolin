@@ -4,6 +4,7 @@ pub mod crypto;
 pub mod error;
 pub mod generator;
 pub mod models;
+pub mod sync_providers;
 pub mod totp;
 
 pub use audit::{audit_vault_items, evaluate_password_strength, AuditFinding, AuditReport, PasswordStrength};
