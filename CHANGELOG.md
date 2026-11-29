@@ -3,6 +3,11 @@
 Todas as mudanças notáveis neste projeto serão documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [0.1.35] - 2026-11-29
+
+### Adicionado
+- **Módulo de Equipes (`crates/sync-server/src/teams.rs`)**: RBAC (`Reader`/`Editor`/`Admin`), `OrgPasswordPolicy`, `TeamAuditEntry`, `ScimUserProvision` e `OidcProviderConfig` (#86–#92).
+
 ## [0.1.34] - 2026-11-29
 
 ### Adicionado

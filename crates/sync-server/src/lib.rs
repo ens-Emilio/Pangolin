@@ -1,6 +1,7 @@
 pub mod auth;
 pub mod db;
 pub mod srp;
+pub mod teams;
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
