@@ -3,6 +3,12 @@
 Todas as mudanças notáveis neste projeto serão documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [0.1.30] - 2026-11-29
+
+### Adicionado
+- **Extensão VS Code (`apps/vscode-extension`)** integrada ao `pangolin-cli` (#80).
+- **Guia Tauri Mobile (`docs/MOBILE.md`)** para Android e iOS (#70).
+
 ## [0.1.29] - 2026-11-29
 
 ### Adicionado

@@ -1,0 +1,25 @@
+{
+  "name": "pangolin-vscode",
+  "displayName": "Pangolin Zero-Knowledge Vault",
+  "description": "Generate strong passwords and inject secrets via pangolin-cli directly inside VS Code.",
+  "version": "0.1.30",
+  "publisher": "pangolin",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": ["Other"],
+  "activationEvents": [],
+  "main": "./extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "pangolin.generatePassword",
+        "title": "Pangolin: Generate Strong Password"
+      },
+      {
+        "command": "pangolin.generatePassphrase",
+        "title": "Pangolin: Generate Diceware Passphrase"
+      }
+    ]
+  }
+}
