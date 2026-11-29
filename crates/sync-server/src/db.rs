@@ -372,3 +372,183 @@ impl Database {
         Ok(rows)
     }
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SendRecord {
+    pub id: String,
+    pub nonce_b64: String,
+    pub ciphertext_b64: String,
+    pub expires_at: i64,
+    pub remaining_views: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DeviceRecord {
+    pub id: String,
+    pub device_name: String,
+    pub platform: String,
+    pub last_seen: String,
+    pub revoked: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TeamRecord {
+    pub id: String,
+    pub name: String,
+    pub owner_id: String,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EmergencyRecord {
+    pub id: String,
+    pub grantee_email: String,
+    pub wait_hours: i64,
+    pub status: String,
+    pub created_at: String,
+}
+
+impl Database {
+    pub fn create_send(
+        &self,
+        id: &str,
+        owner_id: &str,
+        nonce_b64: &str,
+        ciphertext_b64: &str,
+        expires_at: i64,
+        max_views: i64,
+        created_at: &str,
+    ) -> rusqlite::Result<()> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "INSERT INTO pangolin_sends (id, owner_id, nonce_b64, ciphertext_b64, expires_at, remaining_views, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![id, owner_id, nonce_b64, ciphertext_b64, expires_at, max_views, created_at],
+        )?;
+        Ok(())
+    }
+
+    pub fn consume_send(&self, id: &str, now_ts: i64) -> rusqlite::Result<Option<SendRecord>> {
+        let conn = self.conn.lock().unwrap();
+        let rec: Option<SendRecord> = conn
+            .query_row(
+                "SELECT id, nonce_b64, ciphertext_b64, expires_at, remaining_views
+                 FROM pangolin_sends WHERE id = ?1 AND expires_at > ?2 AND remaining_views > 0",
+                params![id, now_ts],
+                |row| {
+                    Ok(SendRecord {
+                        id: row.get(0)?,
+                        nonce_b64: row.get(1)?,
+                        ciphertext_b64: row.get(2)?,
+                        expires_at: row.get(3)?,
+                        remaining_views: row.get(4)?,
+                    })
+                },
+            )
+            .optional()?;
+        if rec.is_some() {
+            conn.execute(
+                "UPDATE pangolin_sends SET remaining_views = remaining_views - 1 WHERE id = ?1",
+                params![id],
+            )?;
+        }
+        Ok(rec)
+    }
+
+    pub fn register_device(
+        &self,
+        id: &str,
+        user_id: &str,
+        device_name: &str,
+        platform: &str,
+        last_seen: &str,
+    ) -> rusqlite::Result<()> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "INSERT INTO user_devices (id, user_id, device_name, platform, last_seen, revoked)
+             VALUES (?1, ?2, ?3, ?4, ?5, 0)",
+            params![id, user_id, device_name, platform, last_seen],
+        )?;
+        Ok(())
+    }
+
+    pub fn list_devices(&self, user_id: &str) -> rusqlite::Result<Vec<DeviceRecord>> {
+        let conn = self.conn.lock().unwrap();
+        let mut stmt = conn.prepare(
+            "SELECT id, device_name, platform, last_seen, revoked FROM user_devices WHERE user_id = ?1",
+        )?;
+        let rows = stmt
+            .query_map(params![user_id], |row| {
+                Ok(DeviceRecord {
+                    id: row.get(0)?,
+                    device_name: row.get(1)?,
+                    platform: row.get(2)?,
+                    last_seen: row.get(3)?,
+                    revoked: row.get::<_, i64>(4)? != 0,
+                })
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(rows)
+    }
+
+    pub fn create_team(&self, id: &str, name: &str, owner_id: &str, created_at: &str) -> rusqlite::Result<()> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "INSERT INTO teams (id, name, owner_id, created_at) VALUES (?1, ?2, ?3, ?4)",
+            params![id, name, owner_id, created_at],
+        )?;
+        Ok(())
+    }
+
+    pub fn list_teams(&self, owner_id: &str) -> rusqlite::Result<Vec<TeamRecord>> {
+        let conn = self.conn.lock().unwrap();
+        let mut stmt = conn.prepare("SELECT id, name, owner_id, created_at FROM teams WHERE owner_id = ?1")?;
+        let rows = stmt
+            .query_map(params![owner_id], |row| {
+                Ok(TeamRecord {
+                    id: row.get(0)?,
+                    name: row.get(1)?,
+                    owner_id: row.get(2)?,
+                    created_at: row.get(3)?,
+                })
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(rows)
+    }
+
+    pub fn add_emergency_access(
+        &self,
+        id: &str,
+        grantor_id: &str,
+        grantee_email: &str,
+        wait_hours: i64,
+        created_at: &str,
+    ) -> rusqlite::Result<()> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "INSERT INTO emergency_access (id, grantor_id, grantee_email, wait_hours, status, created_at)
+             VALUES (?1, ?2, ?3, ?4, 'idle', ?5)",
+            params![id, grantor_id, grantee_email, wait_hours, created_at],
+        )?;
+        Ok(())
+    }
+
+    pub fn list_emergency_access(&self, grantor_id: &str) -> rusqlite::Result<Vec<EmergencyRecord>> {
+        let conn = self.conn.lock().unwrap();
+        let mut stmt = conn.prepare(
+            "SELECT id, grantee_email, wait_hours, status, created_at FROM emergency_access WHERE grantor_id = ?1",
+        )?;
+        let rows = stmt
+            .query_map(params![grantor_id], |row| {
+                Ok(EmergencyRecord {
+                    id: row.get(0)?,
+                    grantee_email: row.get(1)?,
+                    wait_hours: row.get(2)?,
+                    status: row.get(3)?,
+                    created_at: row.get(4)?,
+                })
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(rows)
+    }
+}

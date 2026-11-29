@@ -2,7 +2,7 @@ pub mod auth;
 pub mod db;
 
 use axum::{
-    extract::{Query, State},
+    extract::{Path, Query, State},
     http::StatusCode,
     routing::{get, post},
     Json, Router,
@@ -115,6 +115,11 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/v1/auth/totp/enable", post(totp_enable))
         .route("/api/v1/auth/webauthn/register", post(webauthn_register))
         .route("/api/v1/auth/webauthn/credentials", get(webauthn_list))
+        .route("/api/v1/send", post(create_send_route))
+        .route("/api/v1/send/:id", get(consume_send_route))
+        .route("/api/v1/devices", get(list_devices_route).post(register_device_route))
+        .route("/api/v1/teams", get(list_teams_route).post(create_team_route))
+        .route("/api/v1/emergency", get(list_emergency_route).post(add_emergency_route))
         .route("/api/v1/sync", get(pull_sync).post(push_sync))
         .layer(CorsLayer::permissive())
         .with_state(state)
@@ -359,4 +364,139 @@ async fn webauthn_list(
         .list_webauthn_credentials(&claims.sub)
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     Ok(Json(creds))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CreateSendRequest {
+    pub nonce_b64: String,
+    pub ciphertext_b64: String,
+    pub expires_at: i64,
+    pub max_views: i64,
+}
+
+async fn create_send_route(
+    State(state): State<AppState>,
+    AuthUser(claims): AuthUser,
+    Json(req): Json<CreateSendRequest>,
+) -> Result<(StatusCode, Json<serde_json::Value>), (StatusCode, String)> {
+    let id = Uuid::new_v4().to_string();
+    let now = Utc::now().to_rfc3339();
+    state
+        .db
+        .create_send(
+            &id,
+            &claims.sub,
+            &req.nonce_b64,
+            &req.ciphertext_b64,
+            req.expires_at,
+            req.max_views,
+            &now,
+        )
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok((StatusCode::CREATED, Json(serde_json::json!({ "id": id }))))
+}
+
+async fn consume_send_route(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<crate::db::SendRecord>, (StatusCode, String)> {
+    let now = Utc::now().timestamp();
+    let rec = state
+        .db
+        .consume_send(&id, now)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .ok_or((StatusCode::NOT_FOUND, "send expired or not found".to_string()))?;
+    Ok(Json(rec))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct RegisterDeviceRequest {
+    pub device_name: String,
+    pub platform: String,
+}
+
+async fn register_device_route(
+    State(state): State<AppState>,
+    AuthUser(claims): AuthUser,
+    Json(req): Json<RegisterDeviceRequest>,
+) -> Result<(StatusCode, Json<serde_json::Value>), (StatusCode, String)> {
+    let id = Uuid::new_v4().to_string();
+    let now = Utc::now().to_rfc3339();
+    state
+        .db
+        .register_device(&id, &claims.sub, &req.device_name, &req.platform, &now)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok((StatusCode::CREATED, Json(serde_json::json!({ "id": id }))))
+}
+
+async fn list_devices_route(
+    State(state): State<AppState>,
+    AuthUser(claims): AuthUser,
+) -> Result<Json<Vec<crate::db::DeviceRecord>>, (StatusCode, String)> {
+    let list = state
+        .db
+        .list_devices(&claims.sub)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(Json(list))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CreateTeamRequest {
+    pub name: String,
+}
+
+async fn create_team_route(
+    State(state): State<AppState>,
+    AuthUser(claims): AuthUser,
+    Json(req): Json<CreateTeamRequest>,
+) -> Result<(StatusCode, Json<serde_json::Value>), (StatusCode, String)> {
+    let id = Uuid::new_v4().to_string();
+    let now = Utc::now().to_rfc3339();
+    state
+        .db
+        .create_team(&id, &req.name, &claims.sub, &now)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok((StatusCode::CREATED, Json(serde_json::json!({ "id": id, "name": req.name }))))
+}
+
+async fn list_teams_route(
+    State(state): State<AppState>,
+    AuthUser(claims): AuthUser,
+) -> Result<Json<Vec<crate::db::TeamRecord>>, (StatusCode, String)> {
+    let list = state
+        .db
+        .list_teams(&claims.sub)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(Json(list))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct AddEmergencyRequest {
+    pub grantee_email: String,
+    pub wait_hours: i64,
+}
+
+async fn add_emergency_route(
+    State(state): State<AppState>,
+    AuthUser(claims): AuthUser,
+    Json(req): Json<AddEmergencyRequest>,
+) -> Result<(StatusCode, Json<serde_json::Value>), (StatusCode, String)> {
+    let id = Uuid::new_v4().to_string();
+    let now = Utc::now().to_rfc3339();
+    state
+        .db
+        .add_emergency_access(&id, &claims.sub, &req.grantee_email, req.wait_hours, &now)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok((StatusCode::CREATED, Json(serde_json::json!({ "id": id }))))
+}
+
+async fn list_emergency_route(
+    State(state): State<AppState>,
+    AuthUser(claims): AuthUser,
+) -> Result<Json<Vec<crate::db::EmergencyRecord>>, (StatusCode, String)> {
+    let list = state
+        .db
+        .list_emergency_access(&claims.sub)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(Json(list))
 }

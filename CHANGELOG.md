@@ -3,6 +3,15 @@
 Todas as mudanças notáveis neste projeto serão documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [0.1.4] - 2026-11-29
+
+### Adicionado
+- **Command Palette (`Ctrl+Shift+P`)** no app desktop.
+- **Import/Export CSV** diretamente no painel Exportar da UI desktop.
+- **Botão Alto Contraste (WCAG AAA)** e **Anti-Screenshot (`toggle_content_protection`)** no painel Temas/Configurações.
+- **Rotas HTTP completas no `sync-server`**: `POST/GET /api/v1/send`, `GET/POST /api/v1/devices`, `GET/POST /api/v1/teams`, `GET/POST /api/v1/emergency`.
+- Removidas as releases/tags antigas `v0.2.0` e `v0.3.0` para manter o versionamento linear `0.1.x`.
+
 ## [0.1.3] - 2026-11-29
 
 ### Adicionado

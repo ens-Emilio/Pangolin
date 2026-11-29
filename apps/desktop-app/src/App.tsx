@@ -31,12 +31,15 @@ import {
   changeMasterPassword,
   computeTotpCode,
   deleteVaultItem,
+  exportCsvVault,
   exportEncryptedVaultJson,
   generateStrongPassword,
   getVaultStatus,
+  importCsvVault,
   listVaultItems,
   lockVaultBackend,
   resetVaultBackend,
+  toggleContentProtection,
   unlockOrCreateVault,
   unlockWithRecoveryKey,
   updateLoginItem,
@@ -45,11 +48,11 @@ import { LOCALE_LABELS, TRANSLATIONS, type Locale } from './i18n/translations';
 import { EntropyMeter } from './components/EntropyMeter';
 import { PangolinLogo } from './components/PangolinLogo';
 
-const APP_VERSION = 'v0.1.3';
+const APP_VERSION = 'v0.1.4';
 const AUTO_LOCK_MS = 5 * 60 * 1000;
 
 type PanelMode = 'none' | 'generator' | 'audit' | 'export' | 'themes';
-type BuiltinTheme = 'black' | 'white';
+type BuiltinTheme = 'black' | 'white' | 'high-contrast';
 
 export function App() {
   const [locale, setLocale] = useState<Locale>(() => {
@@ -60,8 +63,12 @@ export function App() {
 
   const [theme, setTheme] = useState<BuiltinTheme>(() => {
     const saved = typeof window !== 'undefined' ? localStorage.getItem('pangolin-theme') : null;
-    return saved === 'white' ? 'white' : 'black';
+    return saved === 'white' || saved === 'high-contrast' ? saved : 'black';
   });
+  const [contentProtected, setContentProtected] = useState(false);
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const [commandQuery, setCommandQuery] = useState('');
+  const [csvImportMsg, setCsvImportMsg] = useState<string | null>(null);
 
   const [vaultInitialized, setVaultInitialized] = useState<boolean>(true);
   const [isUnlocked, setIsUnlocked] = useState(false);
@@ -255,20 +262,29 @@ export function App() {
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       const isMod = e.ctrlKey || e.metaKey;
-      if (isUnlocked && isMod && e.key.toLowerCase() === 'k') {
+      if (isUnlocked && isMod && e.shiftKey && e.key.toLowerCase() === 'p') {
+        e.preventDefault();
+        setCommandPaletteOpen((o) => !o);
+        setCommandQuery('');
+      } else if (isUnlocked && isMod && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         searchInputRef.current?.focus();
       } else if (isUnlocked && isMod && e.key.toLowerCase() === 'l') {
         e.preventDefault();
         void lockVault();
-      } else if (isUnlocked && e.key === 'Escape' && panelMode !== 'none') {
-        e.preventDefault();
-        setPanelMode('none');
+      } else if (isUnlocked && e.key === 'Escape') {
+        if (commandPaletteOpen) {
+          e.preventDefault();
+          setCommandPaletteOpen(false);
+        } else if (panelMode !== 'none') {
+          e.preventDefault();
+          setPanelMode('none');
+        }
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isUnlocked, panelMode]);
+  }, [isUnlocked, panelMode, commandPaletteOpen]);
 
   const handleUnlockSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1248,7 +1264,29 @@ export function App() {
                           <Sun size={14} />
                           White
                         </button>
+                        <button
+                          type="button"
+                          onClick={() => setTheme('high-contrast')}
+                          className={`pangolin-btn pangolin-btn-sm ${
+                            theme === 'high-contrast' ? 'pangolin-btn-primary' : 'pangolin-btn-secondary'
+                          }`}
+                        >
+                          WCAG AAA
+                        </button>
                       </div>
+                      <label className="mt-2 flex cursor-pointer items-center gap-2 border-t border-[var(--border-subtle)] pt-2 text-[0.82rem] text-[var(--muted)]">
+                        <input
+                          type="checkbox"
+                          checked={contentProtected}
+                          onChange={(e) => {
+                            const next = e.target.checked;
+                            setContentProtected(next);
+                            void toggleContentProtection(next).catch(() => {});
+                          }}
+                          className="accent-[var(--primary)]"
+                        />
+                        <span>Anti-Screenshot / Screen Capture Protection</span>
+                      </label>
                     </div>
 
                     <div className="pangolin-glass-well flex flex-col justify-between gap-3 rounded-[8px] p-4">
@@ -1547,12 +1585,94 @@ export function App() {
                         <Download size={14} />
                         {t.downloadJson}
                       </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const csv = await exportCsvVault();
+                          if (!csv) return;
+                          const blob = new Blob([csv], { type: 'text/csv' });
+                          const url = URL.createObjectURL(blob);
+                          const a = document.createElement('a');
+                          a.href = url;
+                          a.download = 'pangolin-export.csv';
+                          a.click();
+                          URL.revokeObjectURL(url);
+                        }}
+                        className="pangolin-btn pangolin-btn-secondary pangolin-btn-sm"
+                      >
+                        Export CSV
+                      </button>
+                      <label className="pangolin-btn pangolin-btn-secondary pangolin-btn-sm cursor-pointer">
+                        Import CSV
+                        <input
+                          type="file"
+                          accept=".csv,text/csv"
+                          className="hidden"
+                          onChange={async (e) => {
+                            const file = e.target.files?.[0];
+                            if (!file) return;
+                            const text = await file.text();
+                            const count = await importCsvVault(text);
+                            const loaded = await listVaultItems();
+                            setItems(loaded);
+                            setCsvImportMsg(`+${count} items imported`);
+                            window.setTimeout(() => setCsvImportMsg(null), 3000);
+                          }}
+                        />
+                      </label>
+                      {csvImportMsg && (
+                        <span className="text-[0.8rem] text-[var(--success)]">{csvImportMsg}</span>
+                      )}
                     </div>
                   </div>
                 )}
               </section>
             )}
           </main>
+
+          {commandPaletteOpen && (
+            <div
+              className="fixed inset-0 z-50 flex items-start justify-center bg-black/70 pt-24 px-4"
+              onClick={() => setCommandPaletteOpen(false)}
+            >
+              <div
+                className="pangolin-glass-card w-full max-w-[460px] rounded-[12px] p-4 flex flex-col gap-2"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <input
+                  type="text"
+                  autoFocus
+                  value={commandQuery}
+                  onChange={(e) => setCommandQuery(e.target.value)}
+                  placeholder="Command Palette (Ctrl+Shift+P)..."
+                  className="pangolin-input w-full text-[0.9rem]"
+                />
+                <div className="flex flex-col gap-1 pt-1">
+                  {[
+                    { label: t.audit, action: () => setPanelMode('audit') },
+                    { label: t.generator, action: () => setPanelMode('generator') },
+                    { label: t.export, action: () => setPanelMode('export') },
+                    { label: t.themes, action: () => setPanelMode('themes') },
+                    { label: t.lock, action: () => void lockVault() },
+                  ]
+                    .filter((cmd) => cmd.label.toLowerCase().includes(commandQuery.toLowerCase()))
+                    .map((cmd) => (
+                      <button
+                        key={cmd.label}
+                        type="button"
+                        onClick={() => {
+                          cmd.action();
+                          setCommandPaletteOpen(false);
+                        }}
+                        className="pangolin-glass-row rounded-[6px] px-3 py-2 text-left text-[0.85rem] text-[var(--text)]"
+                      >
+                        {cmd.label}
+                      </button>
+                    ))}
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       )}
     </div>
