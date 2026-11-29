@@ -3,6 +3,11 @@
 Todas as mudanças notáveis neste projeto serão documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [0.1.19] - 2026-11-29
+
+### Adicionado
+- **Autofill de Cartões (`cc-name`, `cc-number`, `cc-exp`, `cc-csc`)** em formulários de checkout na extensão de navegador (#59).
+
 ## [0.1.18] - 2026-11-29
 
 ### Adicionado

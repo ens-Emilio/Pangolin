@@ -162,3 +162,27 @@ document.addEventListener(
   },
   true
 );
+
+// Feature #59: Autofill Credit/Debit Card fields on checkout forms
+export function autofillCardFields(card: {
+  name: string;
+  number: string;
+  exp: string;
+  cvv: string;
+}): boolean {
+  if (isCrossOriginIframe()) return false;
+  let filled = false;
+  const setVal = (selector: string, value: string) => {
+    const el = document.querySelector<HTMLInputElement>(selector);
+    if (el && value) {
+      el.value = value;
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      filled = true;
+    }
+  };
+  setVal('input[autocomplete="cc-name"]', card.name);
+  setVal('input[autocomplete="cc-number"]', card.number);
+  setVal('input[autocomplete="cc-exp"]', card.exp);
+  setVal('input[autocomplete="cc-csc"]', card.cvv);
+  return filled;
+}
