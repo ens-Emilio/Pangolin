@@ -3,6 +3,11 @@
 Todas as mudanças notáveis neste projeto serão documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [0.1.18] - 2026-11-29
+
+### Adicionado
+- **Campos Personalizados (`chave=valor`)** por credencial na UI desktop (#28).
+
 ## [0.1.17] - 2026-11-29
 
 ### Adicionado

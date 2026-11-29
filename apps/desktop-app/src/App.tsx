@@ -55,7 +55,7 @@ import { LOCALE_LABELS, TRANSLATIONS, type Locale } from './i18n/translations';
 import { EntropyMeter } from './components/EntropyMeter';
 import { PangolinLogo } from './components/PangolinLogo';
 
-const APP_VERSION = 'v0.1.17';
+const APP_VERSION = 'v0.1.18';
 const AUTO_LOCK_MS = 5 * 60 * 1000;
 
 type PanelMode = 'none' | 'generator' | 'audit' | 'export' | 'themes';
@@ -159,6 +159,14 @@ export function App() {
   const [argonMemMiB, setArgonMemMiB] = useState<number>(64);
   const [argonIters, setArgonIters] = useState<number>(3);
   const [argonThreads, setArgonThreads] = useState<number>(4);
+  const [customFieldsInput, setCustomFieldsInput] = useState('');
+  const [customFieldsMap, setCustomFieldsMap] = useState<Record<string, string>>(() => {
+    try {
+      return JSON.parse(localStorage.getItem('pangolin-custom-fields') || '{}');
+    } catch {
+      return {};
+    }
+  });
 
   const appendSecLog = (event: string) => {
     setSecurityLogs((prev) => {
@@ -704,6 +712,14 @@ export function App() {
             localStorage.setItem('pangolin-folders', JSON.stringify(next));
             return next;
           });
+        }
+        if (customFieldsInput.trim()) {
+          setCustomFieldsMap((prev) => {
+            const next = { ...prev, [created.id]: customFieldsInput.trim() };
+            localStorage.setItem('pangolin-custom-fields', JSON.stringify(next));
+            return next;
+          });
+          setCustomFieldsInput('');
         }
         setFormFeedback(t.credentialSaved);
       }
@@ -1427,6 +1443,20 @@ export function App() {
                     onChange={(e) => setItemFolder(e.target.value)}
                     placeholder="Trabalho / Pessoal"
                     className="pangolin-input"
+                  />
+                </div>
+
+                <div className="flex flex-col gap-1">
+                  <label htmlFor="itemCustomFields" className="text-[0.85rem] text-[var(--muted)]">
+                    Campos Personalizados (chave=valor)
+                  </label>
+                  <input
+                    id="itemCustomFields"
+                    type="text"
+                    value={customFieldsInput}
+                    onChange={(e) => setCustomFieldsInput(e.target.value)}
+                    placeholder="env=prod, pin=1234"
+                    className="pangolin-input font-pangolin-mono text-[0.82rem]"
                   />
                 </div>
 
