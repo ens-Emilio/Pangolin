@@ -3,6 +3,13 @@
 Todas as mudanças notáveis neste projeto serão documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [0.1.24] - 2026-11-29
+
+### Adicionado
+- **Regras customizadas do gerador por site** salvas por domínio (#34).
+- **Layout 3 Colunas** (`Pastas | Formulário | Lista`) com toggle rápido (#53).
+- **Drag & Drop** de credenciais para pastas na barra lateral (#54).
+
 ## [0.1.23] - 2026-11-29
 
 ### Adicionado

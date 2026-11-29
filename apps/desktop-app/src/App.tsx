@@ -55,7 +55,7 @@ import { LOCALE_LABELS, TRANSLATIONS, type Locale } from './i18n/translations';
 import { EntropyMeter } from './components/EntropyMeter';
 import { PangolinLogo } from './components/PangolinLogo';
 
-const APP_VERSION = 'v0.1.22';
+const APP_VERSION = 'v0.1.24';
 const AUTO_LOCK_MS = 5 * 60 * 1000;
 
 type PanelMode = 'none' | 'generator' | 'audit' | 'export' | 'themes';
@@ -163,6 +163,15 @@ export function App() {
   const [customFieldsMap, setCustomFieldsMap] = useState<Record<string, string>>(() => {
     try {
       return JSON.parse(localStorage.getItem('pangolin-custom-fields') || '{}');
+    } catch {
+      return {};
+    }
+  });
+  const [threeColLayout, setThreeColLayout] = useState(false);
+  const [siteRuleDomain, setSiteRuleDomain] = useState('');
+  const [siteRules, setSiteRules] = useState<Record<string, { length: number; symbols: boolean }>>(() => {
+    try {
+      return JSON.parse(localStorage.getItem('pangolin-site-rules') || '{}');
     } catch {
       return {};
     }
@@ -1235,7 +1244,48 @@ export function App() {
             </div>
           )}
 
-          <main className="grid grid-cols-1 gap-4 p-5 md:grid-cols-[320px_1fr]">
+          <main
+            className={`grid grid-cols-1 gap-4 p-5 ${
+              threeColLayout ? 'lg:grid-cols-[220px_320px_1fr]' : 'md:grid-cols-[320px_1fr]'
+            }`}
+          >
+            {threeColLayout && (
+              <aside className="pangolin-glass-card flex flex-col gap-2 self-start rounded-[12px] p-4 text-[0.85rem]">
+                <strong className="text-[var(--text)]">Pastas (Arraste itens aqui)</strong>
+                <button
+                  type="button"
+                  onClick={() => setFolderFilter('all')}
+                  className={`pangolin-btn pangolin-btn-sm justify-start ${
+                    folderFilter === 'all' ? 'pangolin-btn-primary' : 'pangolin-btn-secondary'
+                  }`}
+                >
+                  Todas ({items.length})
+                </button>
+                {availableFolders.map((f) => (
+                  <button
+                    key={f}
+                    type="button"
+                    onClick={() => setFolderFilter(f)}
+                    onDragOver={(e) => e.preventDefault()}
+                    onDrop={(e) => {
+                      const draggedId = e.dataTransfer.getData('text/plain');
+                      if (draggedId) {
+                        setFoldersMap((prev) => {
+                          const next = { ...prev, [draggedId]: f };
+                          localStorage.setItem('pangolin-folders', JSON.stringify(next));
+                          return next;
+                        });
+                      }
+                    }}
+                    className={`pangolin-btn pangolin-btn-sm justify-start ${
+                      folderFilter === f ? 'pangolin-btn-primary' : 'pangolin-btn-secondary'
+                    }`}
+                  >
+                    {f}
+                  </button>
+                ))}
+              </aside>
+            )}
             <section
               aria-labelledby="form-heading"
               className="pangolin-glass-card flex flex-col gap-[10px] self-start rounded-[12px] p-[18px]"
@@ -1516,6 +1566,16 @@ export function App() {
                   >
                     {compactMode ? 'Compacto' : 'Confortável'}
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => setThreeColLayout((v) => !v)}
+                    className={`pangolin-btn pangolin-btn-sm ${
+                      threeColLayout ? 'pangolin-btn-primary' : 'pangolin-btn-secondary'
+                    }`}
+                    title="Layout 3 colunas + Drag & Drop"
+                  >
+                    3 Col
+                  </button>
                   <select
                     value={statusFilter}
                     onChange={(e) => setStatusFilter(e.target.value as 'all' | 'weak' | 'no-totp')}
@@ -1652,6 +1712,8 @@ export function App() {
                     return (
                       <li
                         key={item.id}
+                        draggable
+                        onDragStart={(e) => e.dataTransfer.setData('text/plain', item.id)}
                         className={`item-row pangolin-glass-row flex flex-wrap items-center justify-between gap-3 rounded-[10px] px-3 ${
                           compactMode ? 'py-1.5' : 'py-2.5'
                         }`}
@@ -2326,6 +2388,34 @@ export function App() {
                         />
                         <span>{t.excludeAmbiguous}</span>
                       </label>
+                      <div className="flex items-center gap-1.5 border-t border-[var(--border-subtle)] pt-2">
+                        <input
+                          type="text"
+                          value={siteRuleDomain}
+                          onChange={(e) => setSiteRuleDomain(e.target.value)}
+                          placeholder="Regra p/ site (ex: banco.com)"
+                          className="pangolin-input flex-1 py-1 text-[0.78rem]"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (!siteRuleDomain.trim()) return;
+                            const next = {
+                              ...siteRules,
+                              [siteRuleDomain.trim().toLowerCase()]: {
+                                length: genOpts.length,
+                                symbols: genOpts.symbols,
+                              },
+                            };
+                            setSiteRules(next);
+                            localStorage.setItem('pangolin-site-rules', JSON.stringify(next));
+                            setSiteRuleDomain('');
+                          }}
+                          className="pangolin-btn pangolin-btn-secondary pangolin-btn-sm"
+                        >
+                          Salvar Regra
+                        </button>
+                      </div>
                     </div>
                   </div>
                 )}
