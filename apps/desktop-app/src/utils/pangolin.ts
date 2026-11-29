@@ -103,6 +103,27 @@ export function getStrengthInfo(bits: number): StrengthInfo {
   };
 }
 
+export function estimateCrackTime(bits: number): string {
+  if (bits < 30) return '< 1s';
+  if (bits < 45) return '~minutos';
+  if (bits < 60) return '~dias / meses';
+  if (bits < 75) return '~anos';
+  if (bits < 95) return '~séculos';
+  return 'milênios+ (GPU cluster)';
+}
+
+export function fuzzyMatch(query: string, text: string): boolean {
+  const q = query.trim().toLowerCase();
+  const t = text.toLowerCase();
+  if (!q) return true;
+  if (t.includes(q)) return true;
+  let qi = 0;
+  for (let ti = 0; ti < t.length && qi < q.length; ti++) {
+    if (t[ti] === q[qi]) qi++;
+  }
+  return qi === q.length;
+}
+
 function getRandomInt(max: number): number {
   if (max <= 0) return 0;
   if (typeof globalThis.crypto !== 'undefined' && typeof globalThis.crypto.getRandomValues === 'function') {

@@ -3,6 +3,15 @@
 Todas as mudanças notáveis neste projeto serão documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [0.1.6] - 2026-11-29
+
+### Adicionado
+- **Teclado Virtual** opcional na tela de desbloqueio (#14).
+- **Estimativa de tempo de quebra** no `EntropyMeter` (#35).
+- **Busca Fuzzy** tolerante a erros de digitação (#42).
+- **Cópia de TOTP em 1 clique** (#50), **abertura segura de URL externo** (#51) e **Modo Compacto / Confortável** (#52).
+- **Importar/Exportar `.json` de Temas Personalizados** (#94), **Tema Auto (SO)** via `prefers-color-scheme` (#95) e **Controle de Zoom / Tamanho da Fonte (14px–20px)** (#97).
+
 ## [0.1.5] - 2026-11-29
 
 ### Adicionado

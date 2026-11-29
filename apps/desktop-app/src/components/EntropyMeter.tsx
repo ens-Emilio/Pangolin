@@ -1,4 +1,4 @@
-import { getStrengthInfo } from '../utils/pangolin';
+import { estimateCrackTime, getStrengthInfo } from '../utils/pangolin';
 
 interface EntropyMeterProps {
   bits: number;
@@ -31,7 +31,7 @@ export function EntropyMeter({ bits, showBits = true }: EntropyMeterProps) {
         </span>
         {showBits && (
           <span className="font-pangolin-mono text-[var(--muted)]">
-            {bits} bits
+            {bits} bits · {estimateCrackTime(bits)}
           </span>
         )}
       </div>

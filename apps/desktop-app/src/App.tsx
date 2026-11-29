@@ -3,10 +3,12 @@ import {
   Check,
   Copy,
   Download,
+  ExternalLink,
   Eye,
   EyeOff,
   Globe,
   KeyRound,
+  Keyboard,
   Lock,
   Moon,
   Palette,
@@ -23,6 +25,7 @@ import {
   auditVaultItems,
   calculateEntropyBits,
   formatTotpCode,
+  fuzzyMatch,
   generatePassword,
   type GeneratorOptions,
   type VaultItem,
@@ -50,11 +53,11 @@ import { LOCALE_LABELS, TRANSLATIONS, type Locale } from './i18n/translations';
 import { EntropyMeter } from './components/EntropyMeter';
 import { PangolinLogo } from './components/PangolinLogo';
 
-const APP_VERSION = 'v0.1.5';
+const APP_VERSION = 'v0.1.6';
 const AUTO_LOCK_MS = 5 * 60 * 1000;
 
 type PanelMode = 'none' | 'generator' | 'audit' | 'export' | 'themes';
-type BuiltinTheme = 'black' | 'white' | 'high-contrast';
+type BuiltinTheme = 'black' | 'white' | 'high-contrast' | 'system';
 
 export function App() {
   const [locale, setLocale] = useState<Locale>(() => {
@@ -65,8 +68,14 @@ export function App() {
 
   const [theme, setTheme] = useState<BuiltinTheme>(() => {
     const saved = typeof window !== 'undefined' ? localStorage.getItem('pangolin-theme') : null;
-    return saved === 'white' || saved === 'high-contrast' ? saved : 'black';
+    return saved === 'white' || saved === 'high-contrast' || saved === 'system' ? saved : 'black';
   });
+  const [fontSizePx, setFontSizePx] = useState<number>(() => {
+    const saved = typeof window !== 'undefined' ? Number(localStorage.getItem('pangolin-font-size')) : 16;
+    return saved >= 14 && saved <= 20 ? saved : 16;
+  });
+  const [compactMode, setCompactMode] = useState(false);
+  const [showVirtualKeyboard, setShowVirtualKeyboard] = useState(false);
   const [contentProtected, setContentProtected] = useState(false);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [commandQuery, setCommandQuery] = useState('');
@@ -171,9 +180,20 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    document.documentElement.dataset.theme = theme;
+    const resolved =
+      theme === 'system'
+        ? window.matchMedia('(prefers-color-scheme: light)').matches
+          ? 'white'
+          : 'black'
+        : theme;
+    document.documentElement.dataset.theme = resolved;
     localStorage.setItem('pangolin-theme', theme);
   }, [theme]);
+
+  useEffect(() => {
+    document.documentElement.style.fontSize = `${fontSizePx}px`;
+    localStorage.setItem('pangolin-font-size', String(fontSizePx));
+  }, [fontSizePx]);
 
   useEffect(() => {
     document.documentElement.lang = locale;
@@ -406,10 +426,10 @@ export function App() {
       if (onlyFavorites && !favoriteIds[item.id]) return false;
       if (!q) return true;
       return (
-        item.title.toLowerCase().includes(q) ||
-        item.username.toLowerCase().includes(q) ||
-        item.domain.toLowerCase().includes(q) ||
-        item.tags.some((tag) => tag.toLowerCase().includes(q))
+        fuzzyMatch(q, item.title) ||
+        fuzzyMatch(q, item.username) ||
+        fuzzyMatch(q, item.domain) ||
+        item.tags.some((tag) => fuzzyMatch(q, tag))
       );
     });
     return [...list].sort((a, b) => Number(!!favoriteIds[b.id]) - Number(!!favoriteIds[a.id]));
@@ -609,7 +629,38 @@ export function App() {
               <Globe size={14} />
               {LOCALE_LABELS[locale]}
             </button>
+            <button
+              type="button"
+              onClick={() => setShowVirtualKeyboard((v) => !v)}
+              className="pangolin-btn pangolin-btn-secondary pangolin-btn-sm"
+              aria-label="Virtual Keyboard"
+            >
+              <Keyboard size={14} />
+              Teclado Virtual
+            </button>
           </div>
+
+          {showVirtualKeyboard && (
+            <div className="pangolin-glass-card mb-4 flex max-w-[420px] flex-wrap justify-center gap-1 rounded-[10px] p-2.5">
+              {'1234567890qwertyuiopasdfghjklzxcvbnm!@#$%*'.split('').map((ch) => (
+                <button
+                  key={ch}
+                  type="button"
+                  onClick={() => setMasterPw((prev) => prev + ch)}
+                  className="pangolin-btn pangolin-btn-secondary px-2 py-1 text-[0.78rem] font-pangolin-mono"
+                >
+                  {ch}
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={() => setMasterPw((prev) => prev.slice(0, -1))}
+                className="pangolin-btn pangolin-btn-danger px-2.5 py-1 text-[0.78rem]"
+              >
+                ⌫
+              </button>
+            </div>
+          )}
 
           <form
             onSubmit={handleUnlockSubmit}
@@ -1135,6 +1186,16 @@ export function App() {
                   >
                     <Star size={12} fill={onlyFavorites ? 'currentColor' : 'none'} />
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => setCompactMode((v) => !v)}
+                    className={`pangolin-btn pangolin-btn-sm ${
+                      compactMode ? 'pangolin-btn-primary' : 'pangolin-btn-secondary'
+                    }`}
+                    title="Toggle compact mode"
+                  >
+                    {compactMode ? 'Compacto' : 'Confortável'}
+                  </button>
                 </div>
                 <span className="font-pangolin-mono text-[0.75rem] text-[var(--muted)]">
                   {filteredItems.length} {filteredItems.length === 1 ? t.itemSingular : t.itemPlural}
@@ -1168,7 +1229,9 @@ export function App() {
                     return (
                       <li
                         key={item.id}
-                        className="item-row pangolin-glass-row flex flex-wrap items-center justify-between gap-3 rounded-[10px] px-3 py-2.5"
+                        className={`item-row pangolin-glass-row flex flex-wrap items-center justify-between gap-3 rounded-[10px] px-3 ${
+                          compactMode ? 'py-1.5' : 'py-2.5'
+                        }`}
                       >
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-2">
@@ -1201,8 +1264,25 @@ export function App() {
                             ))}
                           </div>
 
-                          <p className="truncate text-[0.85rem] leading-[1.45] text-[var(--muted)]">
-                            {item.username} <span aria-hidden="true">·</span> {item.domain}
+                          <p className="flex items-center gap-1.5 truncate text-[0.85rem] leading-[1.45] text-[var(--muted)]">
+                            <span className="truncate">
+                              {item.username} <span aria-hidden="true">·</span> {item.domain}
+                            </span>
+                            {item.domain && (
+                              <a
+                                href={
+                                  item.domain.startsWith('http')
+                                    ? item.domain
+                                    : `https://${item.domain}`
+                                }
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="shrink-0 text-[var(--muted)] hover:text-[var(--text)]"
+                                title="Abrir URL"
+                              >
+                                <ExternalLink size={12} />
+                              </a>
+                            )}
                           </p>
 
                           <div className="mt-1.5 flex flex-wrap items-center gap-3 text-[0.75rem]">
@@ -1225,7 +1305,14 @@ export function App() {
                             </div>
 
                             {totp && (
-                              <div className="flex items-center gap-1.5 text-[var(--muted)]">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleCopyPassword(`${item.id}-totp`, totp.code.replace(/\s+/g, ''))
+                                }
+                                className="flex items-center gap-1.5 rounded px-1.5 py-0.5 text-[var(--muted)] hover:bg-[var(--secondary-hover)]"
+                                title="Copiar TOTP (1 clique)"
+                              >
                                 <span>TOTP</span>
                                 <span className="font-pangolin-mono font-semibold text-[var(--text)]">
                                   {totp.code}
@@ -1233,7 +1320,7 @@ export function App() {
                                 <span className="font-pangolin-mono text-[var(--muted)]">
                                   ({totp.remainingSec}s)
                                 </span>
-                              </div>
+                              </button>
                             )}
                           </div>
                         </div>
@@ -1348,6 +1435,27 @@ export function App() {
                         >
                           WCAG AAA
                         </button>
+                        <button
+                          type="button"
+                          onClick={() => setTheme('system')}
+                          className={`pangolin-btn pangolin-btn-sm ${
+                            theme === 'system' ? 'pangolin-btn-primary' : 'pangolin-btn-secondary'
+                          }`}
+                        >
+                          Auto (SO)
+                        </button>
+                      </div>
+                      <div className="flex items-center justify-between gap-2 pt-1 text-[0.82rem] text-[var(--muted)]">
+                        <label htmlFor="fontSizeRange">Zoom / Fonte ({fontSizePx}px)</label>
+                        <input
+                          id="fontSizeRange"
+                          type="range"
+                          min={14}
+                          max={20}
+                          value={fontSizePx}
+                          onChange={(e) => setFontSizePx(Number(e.target.value))}
+                          className="accent-[var(--primary)]"
+                        />
                       </div>
                       <label className="mt-2 flex cursor-pointer items-center gap-2 border-t border-[var(--border-subtle)] pt-2 text-[0.82rem] text-[var(--muted)]">
                         <input
@@ -1402,6 +1510,43 @@ export function App() {
                         >
                           Resetar
                         </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const blob = new Blob([JSON.stringify(customTheme, null, 2)], {
+                              type: 'application/json',
+                            });
+                            const url = URL.createObjectURL(blob);
+                            const a = document.createElement('a');
+                            a.href = url;
+                            a.download = 'pangolin-theme.json';
+                            a.click();
+                            URL.revokeObjectURL(url);
+                          }}
+                          className="pangolin-btn pangolin-btn-secondary pangolin-btn-sm"
+                        >
+                          Exportar JSON
+                        </button>
+                        <label className="pangolin-btn pangolin-btn-secondary pangolin-btn-sm cursor-pointer">
+                          Importar JSON
+                          <input
+                            type="file"
+                            accept=".json,application/json"
+                            className="hidden"
+                            onChange={async (e) => {
+                              const file = e.target.files?.[0];
+                              if (!file) return;
+                              try {
+                                const parsed = JSON.parse(await file.text());
+                                const next = { ...customTheme, ...parsed };
+                                setCustomTheme(next);
+                                applyCustomThemeVars(next);
+                              } catch {
+                                // ignore invalid theme json
+                              }
+                            }}
+                          />
+                        </label>
                       </div>
                     </div>
 
