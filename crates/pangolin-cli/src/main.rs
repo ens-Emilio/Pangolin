@@ -147,12 +147,37 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         "git-credential" => {
+            use std::io::{self, BufRead};
             let action = args.get(1).map(|s| s.as_str()).unwrap_or("get");
             match action {
-                "get" | "store" | "erase" => {
-                    // Standard git-credential protocol hook (reads stdin key=value pairs)
+                "get" => {
+                    let mut host = String::new();
+                    let mut username = String::new();
+                    for line in io::stdin().lock().lines().map_while(Result::ok) {
+                        if line.is_empty() {
+                            break;
+                        }
+                        if let Some((k, v)) = line.split_once('=') {
+                            if k == "host" {
+                                host = v.to_string();
+                            } else if k == "username" {
+                                username = v.to_string();
+                            }
+                        }
+                    }
+                    let env_user = env::var("PANGOLIN_GIT_USER").ok();
+                    let env_pass = env::var("PANGOLIN_GIT_TOKEN").ok();
+                    if let (Some(u), Some(p)) = (env_user.or_else(|| (!username.is_empty()).then_some(username)), env_pass) {
+                        if !host.is_empty() {
+                            println!("host={host}");
+                        }
+                        println!("username={u}");
+                        println!("password={p}");
+                        println!();
+                    }
                     ExitCode::SUCCESS
                 }
+                "store" | "erase" => ExitCode::SUCCESS,
                 _ => {
                     eprintln!("usage: pangolin git-credential <get|store|erase>");
                     ExitCode::FAILURE

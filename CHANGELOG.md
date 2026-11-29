@@ -3,6 +3,12 @@
 Todas as mudanças notáveis neste projeto serão documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [0.1.34] - 2026-11-29
+
+### Adicionado
+- **Git Credential Helper (`pangolin git-credential get`)** lendo protocolo `gitcredentials(7)` via stdin (#79).
+- **Plugin Neovim (`apps/neovim-plugin/lua/pangolin.lua`)** com comandos `:PangolinGen`, `:PangolinPassphrase` e `:PangolinTotp` (#80).
+
 ## [0.1.33] - 2026-11-29
 
 ### Adicionado
