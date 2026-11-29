@@ -55,7 +55,7 @@ import { LOCALE_LABELS, TRANSLATIONS, type Locale } from './i18n/translations';
 import { EntropyMeter } from './components/EntropyMeter';
 import { PangolinLogo } from './components/PangolinLogo';
 
-const APP_VERSION = 'v0.1.14';
+const APP_VERSION = 'v0.1.15';
 const AUTO_LOCK_MS = 5 * 60 * 1000;
 
 type PanelMode = 'none' | 'generator' | 'audit' | 'export' | 'themes';
@@ -1285,18 +1285,28 @@ export function App() {
                   <label htmlFor="itemUser" className="text-[0.85rem] text-[var(--muted)]">
                     {t.usernameLabel}
                   </label>
-                  <input
-                    id="itemUser"
-                    type="text"
-                    value={itemUser}
-                    onChange={(e) => {
-                      setItemUser(e.target.value);
-                      setFormErrors((prev) => ({ ...prev, username: false }));
-                    }}
-                    placeholder="dev@company.com"
-                    aria-invalid={formErrors.username ? 'true' : 'false'}
-                    className="pangolin-input"
-                  />
+                    <input
+                      id="itemUser"
+                      type="text"
+                      value={itemUser}
+                      onChange={(e) => {
+                        setItemUser(e.target.value);
+                        setFormErrors((prev) => ({ ...prev, username: false }));
+                      }}
+                      placeholder="dev@company.com"
+                      aria-invalid={formErrors.username ? 'true' : 'false'}
+                      className="pangolin-input"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const rand = Math.random().toString(36).slice(2, 8);
+                        setItemUser(`pangolin.${rand}@relay.local`);
+                      }}
+                      className="self-start text-[0.72rem] text-[var(--muted)] hover:text-[var(--text)] hover:underline"
+                    >
+                      + Gerar e-mail alias aleatório
+                    </button>
                 </div>
 
                 <div className="flex flex-col gap-1">
@@ -1371,8 +1381,23 @@ export function App() {
                     id="itemTotp"
                     type="text"
                     value={itemTotp}
-                    onChange={(e) => setItemTotp(e.target.value)}
-                    placeholder="JBSWY3DPEHPK3PXP"
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (val.startsWith('otpauth://')) {
+                        try {
+                          const u = new URL(val);
+                          const sec = u.searchParams.get('secret');
+                          if (sec) {
+                            setItemTotp(sec.toUpperCase());
+                            return;
+                          }
+                        } catch {
+                          // fallback raw
+                        }
+                      }
+                      setItemTotp(val);
+                    }}
+                    placeholder="JBSWY3DPEHPK3PXP ou otpauth://..."
                     className="pangolin-input font-pangolin-mono text-[0.85rem]"
                   />
                 </div>

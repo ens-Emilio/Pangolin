@@ -3,6 +3,12 @@
 Todas as mudanças notáveis neste projeto serão documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [0.1.15] - 2026-11-29
+
+### Adicionado
+- **Gerador de E-mail Alias aleatório** no formulário de credenciais (#32).
+- **Parser automático de URI `otpauth://`** no campo TOTP para colar QR/URI diretamente (#49).
+
 ## [0.1.14] - 2026-11-29
 
 ### Adicionado
