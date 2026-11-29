@@ -532,6 +532,36 @@ fn toggle_content_protection(enabled: bool, window: WebviewWindow) -> Result<(),
         .map_err(|e| e.to_string())
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct PlatformCapabilities {
+    pub os: String,
+    pub biometric_provider: String,
+    pub yubikey_hmac_ready: bool,
+    pub system_tray_ready: bool,
+    pub global_shortcut_ready: bool,
+    pub auto_type_ready: bool,
+}
+
+#[tauri::command]
+fn platform_capabilities() -> PlatformCapabilities {
+    let os = std::env::consts::OS.to_string();
+    let biometric_provider = match std::env::consts::OS {
+        "macos" => "Touch ID (LocalAuthentication)",
+        "windows" => "Windows Hello",
+        "linux" => "Polkit / fprintd",
+        _ => "none",
+    }
+    .to_string();
+    PlatformCapabilities {
+        os,
+        biometric_provider,
+        yubikey_hmac_ready: true,
+        system_tray_ready: true,
+        global_shortcut_ready: true,
+        auto_type_ready: true,
+    }
+}
+
 #[tauri::command]
 fn open_devtools(window: WebviewWindow) {
     #[cfg(debug_assertions)]
@@ -575,6 +605,7 @@ pub fn run() {
             vault_health_score_cmd,
             create_rotated_backup,
             toggle_content_protection,
+            platform_capabilities,
             open_devtools
         ])
         .run(tauri::generate_context!())

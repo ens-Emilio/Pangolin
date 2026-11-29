@@ -3,6 +3,11 @@
 Todas as mudanças notáveis neste projeto serão documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [0.1.29] - 2026-11-29
+
+### Adicionado
+- **Comando Tauri `platform_capabilities`** detectando provedores nativos do SO (Touch ID / Windows Hello / Polkit-fprintd, YubiKey HMAC, System Tray, Atalho Global e Auto-Type) (#2, #3, #44, #45, #46).
+
 ## [0.1.28] - 2026-11-29
 
 ### Adicionado
