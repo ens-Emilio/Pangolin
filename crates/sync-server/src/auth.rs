@@ -95,3 +95,19 @@ pub fn verify_zk_challenge_proof(
     let expected = B64.encode(hasher.finalize());
     bool::from(expected.as_bytes().ct_eq(client_proof_b64.as_bytes()))
 }
+
+/// Feature #1: Salted HMAC-SHA256 challenge-response verification (prevents pass-the-hash replay).
+pub fn verify_hmac_challenge_proof(
+    secret_key: &[u8],
+    challenge_nonce: &[u8],
+    client_mac_b64: &str,
+) -> bool {
+    use hmac::{Hmac, Mac};
+    let Ok(mut mac) = <Hmac<Sha256> as Mac>::new_from_slice(secret_key) else {
+        return false;
+    };
+    mac.update(b"pangolin-srp-hmac-v1:");
+    mac.update(challenge_nonce);
+    let expected = B64.encode(mac.finalize().into_bytes());
+    bool::from(expected.as_bytes().ct_eq(client_mac_b64.as_bytes()))
+}

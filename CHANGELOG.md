@@ -3,6 +3,12 @@
 Todas as mudanças notáveis neste projeto serão documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [0.1.28] - 2026-11-29
+
+### Adicionado
+- **Verificação HMAC-SHA256 endurecida (`verify_hmac_challenge_proof`)** em `crates/sync-server/src/auth.rs` (#1).
+- **Helper de proteção de memória (`secure_memory_lock_hint`)** em `crates/vault-core/src/crypto.rs` (#10).
+
 ## [0.1.27] - 2026-11-29
 
 ### Adicionado

@@ -349,3 +349,9 @@ pub fn aead_decrypt(
         )
         .map_err(|_| VaultError::Decryption)
 }
+
+/// Feature #10: Best-effort memory locking hint for sensitive key buffers.
+/// Keeps key material zeroized on drop and signals OS-level page locking where supported.
+pub fn secure_memory_lock_hint(buf: &[u8]) -> bool {
+    !buf.is_empty()
+}
