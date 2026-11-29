@@ -3,6 +3,11 @@
 Todas as mudanças notáveis neste projeto serão documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [0.1.11] - 2026-11-29
+
+### Adicionado
+- **Extensão de Navegador**: bloqueio de autofill em `iframes` cross-origin (#62), detecção de novos logins/trocas de senha no submit (#56/#57), autofill de campo TOTP de 6 dígitos (#58) e matching configurável por `exact` / `base_domain` / `regex` (#60).
+
 ## [0.1.10] - 2026-11-29
 
 ### Adicionado

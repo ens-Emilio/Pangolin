@@ -106,3 +106,22 @@ function looksLikeTyposquatting(input: string, target: string): boolean {
   for (let i = 0; i < nInput.length; i++) if (nInput[i] !== nTarget[i]) diff++;
   return diff === 1 || diff === 2; // 1-2 char difference
 }
+
+export type MatchRule = 'exact' | 'base_domain' | 'regex';
+
+// Feature #60: Configurable subdomain / regex origin matching
+export function matchOriginWithRule(tabUrl: string, pattern: string, rule: MatchRule): boolean {
+  const tabHost = extractHostname(tabUrl);
+  if (!tabHost || !pattern) return false;
+  if (rule === 'exact') {
+    return tabHost === extractHostname(pattern);
+  }
+  if (rule === 'regex') {
+    try {
+      return new RegExp(pattern, 'i').test(tabHost);
+    } catch {
+      return false;
+    }
+  }
+  return matchOrigin(tabUrl, pattern);
+}

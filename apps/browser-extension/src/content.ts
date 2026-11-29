@@ -115,3 +115,50 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
   return true;
 });
+
+// Feature #62: Block autofill inside suspicious cross-origin iframes
+export function isCrossOriginIframe(): boolean {
+  try {
+    return window.self !== window.top && window.top?.location.origin !== window.location.origin;
+  } catch {
+    return true;
+  }
+}
+
+// Feature #58: Autofill 6-digit TOTP input
+export function autofillTotpField(code: string): boolean {
+  if (isCrossOriginIframe()) return false;
+  const input = document.querySelector<HTMLInputElement>(
+    'input[autocomplete="one-time-code"], input[name*="totp" i], input[name*="otp" i], input[maxlength="6"]'
+  );
+  if (!input) return false;
+  input.value = code.replace(/\s+/g, '');
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  return true;
+}
+
+// Feature #56 & #57: Detect new login or password change on form submit
+document.addEventListener(
+  'submit',
+  (ev) => {
+    if (isCrossOriginIframe()) return;
+    const form = ev.target as HTMLFormElement | null;
+    if (!form) return;
+    const pwField = form.querySelector<HTMLInputElement>('input[type="password"]');
+    if (!pwField || !pwField.value) return;
+    const userField = form.querySelector<HTMLInputElement>(
+      'input[type="email"], input[type="text"], input[name*="user" i], input[name*="login" i]'
+    );
+    if (typeof chrome !== 'undefined' && chrome.runtime?.sendMessage) {
+      chrome.runtime.sendMessage({
+        type: 'DETECTED_LOGIN_SUBMIT',
+        payload: {
+          origin: window.location.origin,
+          username: userField?.value ?? '',
+          hasPassword: true,
+        },
+      });
+    }
+  },
+  true
+);
