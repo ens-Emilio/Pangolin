@@ -3,6 +3,15 @@
 Todas as mudanças notáveis neste projeto serão documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [0.1.37] - 2026-11-29
+
+### Adicionado
+- **Projeto Android Nativo (Tauri v2 Mobile) + `PangolinAutofillService` em Kotlin** (`apps/desktop-app/src-tauri/gen/android/`):
+  - `MainActivity.kt` com `FLAG_SECURE` ativo por padrão.
+  - `PangolinAutofillService.kt` implementando `AutofillService` (API 26+) com leitura de `AssistStructure`, detecção de campos de usuário/e-mail/senha, `FillResponse` e `SaveInfo`.
+  - `AndroidManifest.xml`, `res/xml/autofill_service.xml`, `build.gradle.kts` e workflow CI `.github/workflows/android.yml` (#70).
+  - `[lib] crate-type = ["staticlib", "cdylib", "rlib"]` em `apps/desktop-app/src-tauri/Cargo.toml`.
+
 ## [0.1.36] - 2026-11-29
 
 ### Adicionado
