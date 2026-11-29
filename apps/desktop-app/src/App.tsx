@@ -55,7 +55,7 @@ import { LOCALE_LABELS, TRANSLATIONS, type Locale } from './i18n/translations';
 import { EntropyMeter } from './components/EntropyMeter';
 import { PangolinLogo } from './components/PangolinLogo';
 
-const APP_VERSION = 'v0.1.9';
+const APP_VERSION = 'v0.1.10';
 const AUTO_LOCK_MS = 5 * 60 * 1000;
 
 type PanelMode = 'none' | 'generator' | 'audit' | 'export' | 'themes';
@@ -117,6 +117,30 @@ export function App() {
       return {};
     }
   });
+  const [itemKind, setItemKind] = useState<string>('login');
+  const [kindFilter, setKindFilter] = useState<string>('all');
+  const [kindsMap, setKindsMap] = useState<Record<string, string>>(() => {
+    try {
+      return JSON.parse(localStorage.getItem('pangolin-kinds') || '{}');
+    } catch {
+      return {};
+    }
+  });
+  const [pwHistoryMap, setPwHistoryMap] = useState<Record<string, Array<{ pw: string; at: string }>>>(() => {
+    try {
+      return JSON.parse(localStorage.getItem('pangolin-pw-history') || '{}');
+    } catch {
+      return {};
+    }
+  });
+  const [trashItems, setTrashItems] = useState<Array<{ item: VaultItem; deletedAt: string }>>(() => {
+    try {
+      return JSON.parse(localStorage.getItem('pangolin-trash') || '[]');
+    } catch {
+      return [];
+    }
+  });
+  const [showTrash, setShowTrash] = useState(false);
 
   const appendSecLog = (event: string) => {
     setSecurityLogs((prev) => {
@@ -485,6 +509,7 @@ export function App() {
     const list = items.filter((item) => {
       if (onlyFavorites && !favoriteIds[item.id]) return false;
       if (folderFilter !== 'all' && (foldersMap[item.id] || '') !== folderFilter) return false;
+      if (kindFilter !== 'all' && (kindsMap[item.id] || 'login') !== kindFilter) return false;
       if (statusFilter === 'weak' && calculateEntropyBits(item.password) >= 50) return false;
       if (statusFilter === 'no-totp' && !!item.totpSecret) return false;
       if (!q) return true;
@@ -496,7 +521,7 @@ export function App() {
       );
     });
     return [...list].sort((a, b) => Number(!!favoriteIds[b.id]) - Number(!!favoriteIds[a.id]));
-  }, [items, searchQuery, onlyFavorites, favoriteIds, statusFilter, folderFilter, foldersMap]);
+  }, [items, searchQuery, onlyFavorites, favoriteIds, statusFilter, folderFilter, foldersMap, kindFilter, kindsMap]);
 
   const availableFolders = useMemo(
     () => Array.from(new Set(Object.values(foldersMap).filter(Boolean))).sort(),
@@ -593,6 +618,18 @@ export function App() {
 
     try {
       if (editingId) {
+        const prevItem = items.find((it) => it.id === editingId);
+        if (prevItem && prevItem.password !== itemPass) {
+          setPwHistoryMap((prev) => {
+            const list = [
+              { pw: prevItem.password, at: new Date().toISOString().slice(0, 16).replace('T', ' ') },
+              ...(prev[editingId] || []),
+            ].slice(0, 10);
+            const next = { ...prev, [editingId]: list };
+            localStorage.setItem('pangolin-pw-history', JSON.stringify(next));
+            return next;
+          });
+        }
         const updated = await updateLoginItem({
           id: editingId,
           title: itemTitle.trim(),
@@ -614,6 +651,11 @@ export function App() {
           tags: parsedTags,
         });
         setItems((prev) => [created, ...prev]);
+        setKindsMap((prev) => {
+          const next = { ...prev, [created.id]: itemKind };
+          localStorage.setItem('pangolin-kinds', JSON.stringify(next));
+          return next;
+        });
         if (itemFolder.trim()) {
           setFoldersMap((prev) => {
             const next = { ...prev, [created.id]: itemFolder.trim() };
@@ -649,6 +691,11 @@ export function App() {
       }
       setConfirmDeleteId(null);
       if (target) {
+        setTrashItems((prev) => {
+          const next = [{ item: target, deletedAt: new Date().toISOString().slice(0, 10) }, ...prev].slice(0, 50);
+          localStorage.setItem('pangolin-trash', JSON.stringify(next));
+          return next;
+        });
         setUndoDeleted(target);
         window.setTimeout(() => setUndoDeleted((cur) => (cur?.id === target.id ? null : cur)), 6000);
       }
@@ -1139,6 +1186,29 @@ export function App() {
 
               <form onSubmit={handleFormSubmit} className="flex flex-col gap-[10px]" noValidate>
                 <div className="flex flex-col gap-1">
+                  <label htmlFor="itemKind" className="text-[0.85rem] text-[var(--muted)]">
+                    Tipo de Item
+                  </label>
+                  <select
+                    id="itemKind"
+                    value={itemKind}
+                    onChange={(e) => setItemKind(e.target.value)}
+                    className="pangolin-input text-[0.85rem]"
+                  >
+                    <option value="login">Login</option>
+                    <option value="note">Nota Segura</option>
+                    <option value="card">Cartão</option>
+                    <option value="identity">Identidade / Documento</option>
+                    <option value="ssh">Chave SSH</option>
+                    <option value="gpg">Chave GPG</option>
+                    <option value="api">API / .env</option>
+                    <option value="license">Licença de Software</option>
+                    <option value="db">Banco de Dados</option>
+                    <option value="wifi">Wi-Fi</option>
+                  </select>
+                </div>
+
+                <div className="flex flex-col gap-1">
                   <label htmlFor="itemTitle" className="text-[0.85rem] text-[var(--muted)]">
                     {t.titleLabel}
                   </label>
@@ -1361,11 +1431,89 @@ export function App() {
                       ))}
                     </select>
                   )}
+                  <select
+                    value={kindFilter}
+                    onChange={(e) => setKindFilter(e.target.value)}
+                    className="pangolin-input py-1 px-2 text-[0.78rem]"
+                    aria-label="Filter by type"
+                  >
+                    <option value="all">Todos Tipos</option>
+                    <option value="login">Login</option>
+                    <option value="note">Nota</option>
+                    <option value="card">Cartão</option>
+                    <option value="ssh">SSH</option>
+                    <option value="api">API</option>
+                    <option value="wifi">Wi-Fi</option>
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => setShowTrash((v) => !v)}
+                    className={`pangolin-btn pangolin-btn-sm ${
+                      showTrash ? 'pangolin-btn-danger' : 'pangolin-btn-secondary'
+                    }`}
+                    title="Lixeira (30 dias)"
+                  >
+                    <Trash2 size={12} />
+                    {trashItems.length}
+                  </button>
                 </div>
                 <span className="font-pangolin-mono text-[0.75rem] text-[var(--muted)]">
                   {filteredItems.length} {filteredItems.length === 1 ? t.itemSingular : t.itemPlural}
                 </span>
               </div>
+
+              {showTrash && (
+                <div className="pangolin-glass-well flex flex-col gap-2 rounded-[8px] p-3 text-[0.82rem]">
+                  <div className="flex items-center justify-between">
+                    <strong className="text-[var(--text)]">Lixeira ({trashItems.length}) · Retenção 30 dias</strong>
+                    {trashItems.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTrashItems([]);
+                          localStorage.setItem('pangolin-trash', '[]');
+                        }}
+                        className="pangolin-btn pangolin-btn-danger pangolin-btn-sm"
+                      >
+                        Esvaziar Lixeira
+                      </button>
+                    )}
+                  </div>
+                  {trashItems.length === 0 ? (
+                    <p className="text-[var(--muted)]">Lixeira vazia.</p>
+                  ) : (
+                    trashItems.map((entry) => (
+                      <div key={entry.item.id} className="flex items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-1.5">
+                        <span className="truncate text-[var(--text)]">
+                          {entry.item.title} <span className="text-[var(--muted)]">({entry.deletedAt})</span>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const restored = await addLoginItem({
+                              title: entry.item.title,
+                              username: entry.item.username,
+                              domain: entry.item.domain,
+                              password: entry.item.password,
+                              totpSecret: entry.item.totpSecret,
+                              tags: entry.item.tags,
+                            });
+                            setItems((prev) => [restored, ...prev]);
+                            setTrashItems((prev) => {
+                              const next = prev.filter((x) => x.item.id !== entry.item.id);
+                              localStorage.setItem('pangolin-trash', JSON.stringify(next));
+                              return next;
+                            });
+                          }}
+                          className="pangolin-btn pangolin-btn-secondary pangolin-btn-sm"
+                        >
+                          Restaurar
+                        </button>
+                      </div>
+                    ))
+                  )}
+                </div>
+              )}
 
               {filteredItems.length === 0 ? (
                 <div className="pangolin-glass-well flex flex-col items-center justify-center gap-3 rounded-[8px] px-6 py-12 text-center">

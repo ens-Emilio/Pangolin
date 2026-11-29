@@ -3,6 +3,13 @@
 Todas as mudanças notáveis neste projeto serão documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [0.1.10] - 2026-11-29
+
+### Adicionado
+- **Seletor e Filtro por Tipo de Item** na UI desktop (Login, Nota Segura, Cartão, Identidade, SSH, GPG, API/`.env`, Licença, DB, Wi-Fi) (#16–#24).
+- **Lixeira (Trash) com retenção de 30 dias** na UI com restauração e esvaziamento (#30).
+- **Histórico de Senhas** automático por credencial (últimas 10 alterações) (#29).
+
 ## [0.1.9] - 2026-11-29
 
 ### Adicionado
