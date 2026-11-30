@@ -15,23 +15,18 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - uses: android-actions/setup-android@v3
-      - uses: pnpm/action-setup@v4
+      - uses: gradle/actions/setup-gradle@v4
         with:
-          version: 10
-      - uses: actions/setup-node@v4
+          gradle-version: '8.10.2'
+      - name: Accept Android SDK Licenses & Install API 35
+        run: |
+          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses >/dev/null 2>&1 || true
+          $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - name: Build Android Debug APK
+        working-directory: apps/desktop-app/src-tauri/gen/android
+        run: gradle assembleDebug
+      - name: Upload Pangolin Android APK
+        uses: actions/upload-artifact@v4
         with:
-          node-version: 22
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-linux-android,armv7-linux-androideabi
-      - name: Install Android NDK
-        run: sdkmanager --install "ndk;26.3.11579264" "platforms;android-35" "build-tools;35.0.0"
-      - name: Build Frontend
-        working-directory: apps/desktop-app
-        run: pnpm install && pnpm build
-      - name: Build Android APK
-        working-directory: apps/desktop-app
-        env:
-          NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/26.3.11579264
-        run: pnpm tauri android build --apk --target aarch64 || true
+          name: pangolin-android-debug-apk
+          path: apps/desktop-app/src-tauri/gen/android/app/build/outputs/apk/debug/*.apk
