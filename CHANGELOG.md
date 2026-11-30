@@ -3,6 +3,24 @@
 Todas as mudanças notáveis neste projeto serão documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [0.1.38] - 2026-11-30
+
+### Segurança
+
+- O servidor passa a exigir segredos próprios e usa OPAQUE para autenticação. Na troca de TOTP, o fator anterior continua ativo até a confirmação.
+- O cofre criptografa o histórico de senhas, a lixeira e os campos personalizados. O primeiro desbloqueio migra os dados legados armazenados pelo desktop. Um arquivo de cofre ilegível bloqueia a criação de outro no mesmo local.
+- O helper Git entrega credenciais somente para a origem configurada. O daemon desbloqueia o cofre pelo Native Messaging e encerra sessões por inatividade.
+
+### Corrigido
+
+- A sincronização incremental usa um cursor do servidor. A importação CSV preserva campos com aspas e quebras de linha. Os geradores usam aleatoriedade criptográfica e o TOTP segue a RFC 6238.
+- A extensão importa backups criptografados e confere a origem da aba antes de preencher senhas. O Android usa o mesmo cofre do desktop e vincula o preenchimento ao pacote e à assinatura do aplicativo.
+- O workflow mantém a release em rascunho até anexar os checksums e a assinatura Sigstore. A assinatura PGP continua opcional.
+
+### Migração
+
+- Para atualizar o servidor, configure os novos segredos, reinscreva as contas legadas e faça um pull completo nos clientes. A reinscrição preserva os dados sincronizados, o envelope da chave e o MFA. Consulte o [guia de migração](docs/sync-auth.md).
+
 ## [0.1.37] - 2026-11-29
 
 ### Adicionado

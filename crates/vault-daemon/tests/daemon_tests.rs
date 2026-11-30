@@ -60,6 +60,7 @@ fn test_session_auto_lock_and_native_messaging() {
 
     // Wait for inactivity auto-lock
     std::thread::sleep(Duration::from_millis(80));
+    assert!(matches!(session.decrypt_item(item.id), Err(vault_core::VaultError::Locked)));
     assert!(!session.is_unlocked());
     assert!(matches!(
         handle_native_request(&session, NativeRequest::Status),

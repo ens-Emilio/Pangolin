@@ -5,13 +5,14 @@ use uuid::Uuid;
 
 use crate::session::SessionManager;
 
-#[derive(Debug, Deserialize)]
+#[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum NativeRequest {
     Status,
     Lock,
+    Unlock { master_password: String },
     ListForOrigin { origin: String },
-    GetCredentials { item_id: Uuid },
+    GetCredentials { item_id: Uuid, origin: String },
 }
 
 #[derive(Debug, Serialize)]
@@ -56,6 +57,10 @@ pub fn handle_native_request(session: &SessionManager, req: NativeRequest) -> Na
         NativeRequest::Status => NativeResponse::Status {
             unlocked: session.is_unlocked(),
         },
+        NativeRequest::Unlock { master_password } => match session.unlock_file(master_password) {
+            Ok(()) => NativeResponse::Ok,
+            Err(error) => NativeResponse::Error { message: error.to_string() },
+        },
         NativeRequest::Lock => {
             session.lock();
             NativeResponse::Ok
@@ -66,14 +71,16 @@ pub fn handle_native_request(session: &SessionManager, req: NativeRequest) -> Na
                 message: e.to_string(),
             },
         },
-        NativeRequest::GetCredentials { item_id } => match session.decrypt_item(item_id) {
+        NativeRequest::GetCredentials { item_id, origin } => match session.decrypt_item(item_id) {
             Ok(item) => match &item.payload {
-                vault_core::VaultItemPayload::Login(l) => NativeResponse::Credentials {
+                vault_core::VaultItemPayload::Login(l) if l.urls.iter()
+                    .any(|url| vault_core::origin_matches_url(&origin, url))
+                    => NativeResponse::Credentials {
                     username: l.username.clone(),
                     password: l.password.clone(),
                 },
                 _ => NativeResponse::Error {
-                    message: "item is not a login".into(),
+                    message: "no credential for the requested origin".into(),
                 },
             },
             Err(e) => NativeResponse::Error {

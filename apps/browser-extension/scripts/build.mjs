@@ -1,81 +1,38 @@
-import esbuild from "esbuild";
-import fs from "fs";
-import path from "path";
+import { execFileSync } from 'node:child_process';
+import { copyFileSync, mkdirSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { build } from 'vite';
 
-const isFirefox = process.argv.includes("--firefox");
-const manifestName = isFirefox ? "firefox.mv3.json" : "chrome.mv3.json";
+const app = fileURLToPath(new URL('../', import.meta.url));
+const root = resolve(app, '../..');
+const generated = resolve(app, '.generated/wasm');
+const target = resolve(root, process.env.CARGO_TARGET_DIR ?? 'target');
+const available = ['chrome', 'firefox', 'safari'];
+const requested = process.argv.slice(2).map((arg) => arg.replace(/^--/, ''));
+const browsers = requested.length ? requested : available;
 
-async function build() {
-  const manifestPath = path.resolve("manifests", manifestName);
-  const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf-8"));
-  const outdir = isFirefox ? "dist/firefox" : "dist/chrome";
-
-  fs.rmSync(outdir, { recursive: true, force: true });
-  fs.mkdirSync(outdir, { recursive: true });
-
-  // Copy manifest
-  fs.writeFileSync(path.join(outdir, "manifest.json"), JSON.stringify(manifest, null, 2));
-
-  // Build popup (React)
-  await esbuild.build({
-    entryPoints: ["src/popup/main.tsx"],
-    bundle: true,
-    platform: "browser",
-    format: "esm",
-    target: "es2020",
-    outfile: path.join(outdir, "popup.js"),
-    loader: { ".tsx": "tsx", ".ts": "ts" },
-    jsx: "automatic",
-    define: { "process.env.NODE_ENV": '"production"' },
-  });
-
-  // Copy popup HTML
-  fs.copyFileSync("src/popup/index.html", path.join(outdir, "popup.html"));
-
-  // Build background service worker
-  await esbuild.build({
-    entryPoints: ["src/background.ts"],
-    bundle: true,
-    platform: "node",
-    format: "esm",
-    target: "es2022",
-    outfile: path.join(outdir, "background.js"),
-    external: ["chrome"],
-    mainFields: ["browser", "module", "main"],
-    conditions: ["import", "module", "browser", "default"],
-    loader: { ".wasm": "file" },
-  });
-
-  // Build content script
-  await esbuild.build({
-    entryPoints: ["src/content.ts"],
-    bundle: true,
-    platform: "browser",
-    format: "iife",
-    target: "es2020",
-    outfile: path.join(outdir, "content.js"),
-    globalName: "PangolinContent",
-  });
-
-  // Build autofill overlay
-  await esbuild.build({
-    entryPoints: ["src/autofill/Overlay.ts"],
-    bundle: true,
-    platform: "browser",
-    format: "iife",
-    target: "es2020",
-    outfile: path.join(outdir, "autofill.js"),
-    globalName: "PangolinAutofill",
-  });
-
-  // Copy WASM module if exists
-  const wasmSrc = path.resolve("../../crates/vault-wasm/pkg");
-  const wasmDest = path.join(outdir, "wasm");
-  if (fs.existsSync(wasmSrc)) {
-    fs.cpSync(wasmSrc, wasmDest, { recursive: true });
-  }
-
-  console.log(`Built ${isFirefox ? "Firefox" : "Chrome"} extension to ${outdir}`);
+for (const browser of browsers) {
+  if (!available.includes(browser)) throw new Error(`Unknown browser: ${browser}`);
 }
 
-build().catch(() => process.exit(1));
+execFileSync('cargo', ['build', '--locked', '--release', '-p', 'vault-wasm', '--target', 'wasm32-unknown-unknown'], {
+  cwd: root,
+  stdio: 'inherit',
+});
+mkdirSync(generated, { recursive: true });
+execFileSync(process.env.WASM_BINDGEN ?? 'wasm-bindgen', [
+  '--target', 'web', '--out-dir', generated,
+  resolve(target, 'wasm32-unknown-unknown/release/vault_wasm.wasm'),
+], { cwd: app, stdio: 'inherit' });
+
+execFileSync(process.execPath, [resolve(app, 'node_modules/typescript/bin/tsc'), '--noEmit'], {
+  cwd: app,
+  stdio: 'inherit',
+});
+
+for (const browser of browsers) {
+  const outDir = resolve(app, 'dist', browser);
+  await build({ root: app, configFile: resolve(app, 'vite.config.ts'), build: { outDir } });
+  copyFileSync(resolve(app, 'manifests', `${browser}.mv3.json`), resolve(outDir, 'manifest.json'));
+}

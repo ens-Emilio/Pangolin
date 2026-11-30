@@ -3,6 +3,7 @@ use std::process::{Command, ExitCode};
 
 use chrono::Utc;
 use vault_core::advanced::hibp_k_anonymity_parts;
+use vault_core::generator::DEFAULT_PASSPHRASE_WORDS;
 use vault_core::{
     compute_totp, generate_passphrase, generate_password, PasswordOptions, TotpAlgorithm,
     TotpConfig,
@@ -14,7 +15,7 @@ fn print_help() {
 
 USAGE:
   pangolin gen [length]             Generate a strong CSPRNG password (default: 24)
-  pangolin passphrase [words]       Generate a Diceware passphrase (default: 5)
+  pangolin passphrase [words]       Generate a passphrase (default: 8 words)
   pangolin totp <base32_secret>     Compute current 6-digit RFC 6238 TOTP code
   pangolin hibp <password>          Compute SHA-1 k-anonymity prefix for HIBP check
   pangolin run -- <cmd> [args...]   Run command with PANGOLIN_SESSION=1 (no .env written)
@@ -59,7 +60,7 @@ fn main() -> ExitCode {
             }
         }
         "passphrase" => {
-            let words = args.get(1).and_then(|s| s.parse().ok()).unwrap_or(5);
+            let words = args.get(1).and_then(|s| s.parse().ok()).unwrap_or(DEFAULT_PASSPHRASE_WORDS);
             match generate_passphrase(words, "-") {
                 Ok(p) => {
                     println!("{p}");
@@ -151,29 +152,28 @@ fn main() -> ExitCode {
             let action = args.get(1).map(|s| s.as_str()).unwrap_or("get");
             match action {
                 "get" => {
-                    let mut host = String::new();
-                    let mut username = String::new();
-                    for line in io::stdin().lock().lines().map_while(Result::ok) {
+                    let mut request = std::collections::HashMap::new();
+                    for result in io::stdin().lock().lines() {
+                        let Ok(line) = result else { return ExitCode::FAILURE; };
                         if line.is_empty() {
                             break;
                         }
-                        if let Some((k, v)) = line.split_once('=') {
-                            if k == "host" {
-                                host = v.to_string();
-                            } else if k == "username" {
-                                username = v.to_string();
-                            }
+                        if let Some((key, value)) = line.split_once('=') {
+                            request.insert(key.to_owned(), value.to_owned());
                         }
                     }
-                    let env_user = env::var("PANGOLIN_GIT_USER").ok();
-                    let env_pass = env::var("PANGOLIN_GIT_TOKEN").ok();
-                    if let (Some(u), Some(p)) = (env_user.or_else(|| (!username.is_empty()).then_some(username)), env_pass) {
-                        if !host.is_empty() {
-                            println!("host={host}");
+                    let allowed_origin = env::var("PANGOLIN_GIT_ORIGIN").ok();
+                    let token = env::var("PANGOLIN_GIT_TOKEN").ok();
+                    let username = env::var("PANGOLIN_GIT_USER").ok()
+                        .or_else(|| request.get("username").cloned());
+                    if let (Some(origin), Some(username), Some(token)) = (allowed_origin, username, token) {
+                        if git_scope_matches(&origin, &request)
+                            && !username.is_empty() && !token.is_empty()
+                            && !username.contains(['\r', '\n', '\0'])
+                            && !token.contains(['\r', '\n', '\0'])
+                        {
+                            println!("username={username}\npassword={token}\n");
                         }
-                        println!("username={u}");
-                        println!("password={p}");
-                        println!();
                     }
                     ExitCode::SUCCESS
                 }
@@ -204,5 +204,50 @@ fn main() -> ExitCode {
             print_help();
             ExitCode::FAILURE
         }
+    }
+}
+
+
+fn git_scope_matches(origin: &str, request: &std::collections::HashMap<String, String>) -> bool {
+    let Ok(allowed) = url::Url::parse(origin) else { return false; };
+    let (Some(scheme), Some(authority)) = (request.get("protocol"), request.get("host")) else {
+        return false;
+    };
+    if !matches!(scheme.as_str(), "http" | "https")
+        || !allowed.username().is_empty()
+        || allowed.password().is_some()
+        || allowed.query().is_some()
+        || allowed.fragment().is_some()
+        || authority.contains(['/', '\\', '?', '#', '@', '%', '\t', '\r', '\n', ' '])
+    {
+        return false;
+    }
+    let Ok(request_origin) = url::Url::parse(&format!("{scheme}://{authority}/")) else {
+        return false;
+    };
+    if allowed.origin() != request_origin.origin() {
+        return false;
+    }
+    let allowed_path = allowed.path().trim_start_matches('/');
+    allowed_path.is_empty() || request.get("path").is_some_and(|path| path == allowed_path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn git_credentials_match_the_configured_origin_and_path() {
+        let mut request = [
+            ("protocol".into(), "https".into()),
+            ("host".into(), "example.com".into()),
+            ("path".into(), "org/repo.git".into()),
+        ].into_iter().collect();
+        assert!(git_scope_matches("https://example.com/org/repo.git", &request));
+        assert!(git_scope_matches("https://example.com", &request));
+        assert!(!git_scope_matches("http://example.com", &request));
+        assert!(!git_scope_matches("https://another.example", &request));
+        request.remove("path");
+        assert!(!git_scope_matches("https://example.com/org/repo.git", &request));
     }
 }

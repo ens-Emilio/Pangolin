@@ -1,30 +1,23 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
-import path from 'path';
+import tailwindcss from '@tailwindcss/vite';
+import { fileURLToPath } from 'node:url';
 
-// https://vitejs.dev/config/
 export default defineConfig({
-  plugins: [react()],
-  resolve: {
-    alias: {
-      '@': path.resolve(__dirname, './src'),
-    },
-  },
+  base: './',
+  plugins: [react(), tailwindcss()],
   build: {
-    outDir: 'dist',
     emptyOutDir: true,
+    assetsInlineLimit: 0,
+    modulePreload: false,
     rollupOptions: {
       input: {
-        popup: path.resolve(__dirname, 'src/popup/index.html'),
-        background: path.resolve(__dirname, 'src/background.ts'),
-        content: path.resolve(__dirname, 'src/content.ts'),
+        popup: fileURLToPath(new URL('src/popup/index.html', import.meta.url)),
+        background: fileURLToPath(new URL('src/background.ts', import.meta.url)),
       },
       output: {
         entryFileNames: '[name].js',
-        chunkFileNames: '[name].js',
-        assetFileNames: '[name].[ext]',
       },
     },
-    minify: false, // Keep readable for extension review
   },
 });

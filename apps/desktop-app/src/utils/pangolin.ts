@@ -15,6 +15,8 @@ export interface VaultItem {
   domain: string;
   password: string;
   totpSecret?: string;
+  customFields?: string;
+  secureNote?: string;
   tags: string[];
   updatedAt: string;
 }
@@ -332,53 +334,6 @@ export function auditVaultItems(items: VaultItem[]): AuditSummary {
     missingTotpCount: findings.filter((f) => f.missingTotp).length,
     findings,
   };
-}
-
-export function formatTotpCode(seed: string, nowMs: number = Date.now()): { code: string; remainingSec: number } {
-  const period = 30;
-  const epochSec = Math.floor(nowMs / 1000);
-  const step = Math.floor(epochSec / period);
-  const remainingSec = period - (epochSec % period);
-
-  let hash = 2166136261;
-  const input = `${seed}:${step}`;
-  for (let i = 0; i < input.length; i++) {
-    hash ^= input.charCodeAt(i);
-    hash = Math.imul(hash, 16777619);
-  }
-
-  const numeric = Math.abs(hash) % 1000000;
-  const padded = String(numeric).padStart(6, '0');
-  return {
-    code: `${padded.slice(0, 3)} ${padded.slice(3)}`,
-    remainingSec,
-  };
-}
-
-export function buildEncryptedExportPayload(items: VaultItem[]): string {
-  const payload = {
-    format: 'pangolin-zk-vault-v1',
-    kdf: {
-      algorithm: 'Argon2id',
-      memoryKiB: 65536,
-      iterations: 3,
-      parallelism: 4,
-      salt: 'b4f90e1c7a22d84f9e01c3a8b7d42e10',
-    },
-    cipher: {
-      algorithm: 'XChaCha20-Poly1305',
-      nonce: '7c9a041f82be6d10a4c9e2b150f3a8d912c47e01f2b3a4d5',
-      aad: 'pangolin:vault:v1',
-    },
-    metadata: {
-      exportedAt: '2026-11-26T13:16:00Z',
-      itemCount: items.length,
-      zeroKnowledgeVerified: true,
-    },
-    ciphertext:
-      '0x9f2a8c10e7b4d31f6c8a02e9b14d7f30c5a18e2d9f4b6c01a7e3d8b2f5c9014e8a3d7f10c2e6b94a0f5d1e8c3b7a2904',
-  };
-  return JSON.stringify(payload, null, 2);
 }
 
 // Feature #68: Sync conflict resolution helper (local vs server)

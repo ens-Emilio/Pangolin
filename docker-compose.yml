@@ -9,7 +9,8 @@ services:
       - "8080:8080"
     environment:
       - PANGOLIN_DB_PATH=/data/pangolin.db
-      - PANGOLIN_JWT_SECRET=${PANGOLIN_JWT_SECRET:-change-me-in-production-32bytes}
+      - PANGOLIN_JWT_SECRET=${PANGOLIN_JWT_SECRET:?Set a private random JWT secret}
+      - PANGOLIN_OPAQUE_SETUP=${PANGOLIN_OPAQUE_SETUP:?Set a persistent private OPAQUE setup}
       - RUST_LOG=info
     volumes:
       - pangolin_data:/data

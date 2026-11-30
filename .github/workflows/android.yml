@@ -8,7 +8,7 @@ on:
 
 jobs:
   build-android:
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -17,29 +17,28 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Build Pangolin Web UI
-        working-directory: apps/desktop-app
-        run: |
-          pnpm install --frozen-lockfile || pnpm install
-          pnpm build
-          mkdir -p src-tauri/gen/android/app/src/main/assets
-          cp -r dist/* src-tauri/gen/android/app/src/main/assets/
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
-      - uses: gradle/actions/setup-gradle@v4
+          java-version: '21'
+      - uses: dtolnay/rust-toolchain@stable
         with:
-          gradle-version: '8.10.2'
-      - name: Accept Android SDK Licenses & Install API 35
+          targets: aarch64-linux-android,x86_64-linux-android
+      - name: Install Android SDK and NDK
         run: |
-          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses >/dev/null 2>&1 || true
-          $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platforms;android-35" "build-tools;35.0.0"
+          sdkmanager "platforms;android-36" "ndk;27.2.12479018"
+          echo "NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+      - name: Install Tauri CLI
+        run: cargo install tauri-cli --version 2.12.4 --locked
+      - name: Install frontend dependencies
+        working-directory: apps/desktop-app
+        run: pnpm install --frozen-lockfile
       - name: Build Android Debug APK
-        working-directory: apps/desktop-app/src-tauri/gen/android
-        run: gradle assembleDebug
+        working-directory: apps/desktop-app
+        run: cargo tauri android build --ci --debug --apk --target aarch64 x86_64 -- --locked
       - name: Upload Pangolin Android APK
         uses: actions/upload-artifact@v4
         with:
           name: pangolin-android-debug-apk
-          path: apps/desktop-app/src-tauri/gen/android/app/build/outputs/apk/debug/*.apk
+          path: apps/desktop-app/src-tauri/gen/android/app/build/outputs/apk/**/*.apk
+          if-no-files-found: error

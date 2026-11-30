@@ -4,10 +4,21 @@ use axum::{
 };
 use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
 use http_body_util::BodyExt;
+use opaque_ke::{
+    ClientLogin, ClientLoginFinishParameters, ClientRegistration,
+    ClientRegistrationFinishParameters, CredentialResponse, RegistrationResponse, ServerSetup,
+};
+use rand::rngs::OsRng;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use sync_server::{auth::JwtConfig, build_router, db::Database, AppState};
+use sync_server::{
+    auth::JwtConfig,
+    build_router,
+    db::{Database, UserRecord},
+    AppState,
+};
 use tower::ServiceExt;
+use vault_core::auth::SyncAuthSuite;
 use vault_core::{
     compute_totp, derive_key_bundle, generate_salt, EncryptedItem, KdfParams, LoginData,
     TotpAlgorithm, TotpConfig, VaultItem, VaultKey,
@@ -15,13 +26,13 @@ use vault_core::{
 
 fn test_app() -> axum::Router {
     let db = Database::open(":memory:").unwrap();
-    let state = AppState {
+    build_router(AppState::new(
         db,
-        jwt: JwtConfig {
+        JwtConfig {
             secret: "test-jwt-secret".into(),
         },
-    };
-    build_router(state)
+        ServerSetup::new(&mut OsRng),
+    ))
 }
 
 async fn json_body(res: axum::response::Response) -> Value {
@@ -29,13 +40,67 @@ async fn json_body(res: axum::response::Response) -> Value {
     serde_json::from_slice(&bytes).unwrap()
 }
 
-fn client_proof(verifier_b64: &str, nonce_b64: &str) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(b"pangolin-proof-v1:");
-    hasher.update(verifier_b64.as_bytes());
-    hasher.update(b":");
-    hasher.update(nonce_b64.as_bytes());
-    B64.encode(hasher.finalize())
+async fn post_json(app: &axum::Router, uri: &str, body: Value) -> axum::response::Response {
+    app.clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(uri)
+                .header("content-type", "application/json")
+                .body(Body::from(body.to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap()
+}
+
+async fn authenticated_post(
+    app: &axum::Router,
+    uri: &str,
+    token: &str,
+    body: Value,
+) -> axum::response::Response {
+    app.clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(uri)
+                .header("content-type", "application/json")
+                .header("authorization", format!("Bearer {token}"))
+                .body(Body::from(body.to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap()
+}
+
+async fn opaque_upload(app: &axum::Router, email: &str, password: &[u8]) -> String {
+    let registration = ClientRegistration::<SyncAuthSuite>::start(&mut OsRng, password).unwrap();
+    let res = post_json(
+        app,
+        "/api/v1/auth/register/start",
+        json!({
+            "email": email,
+            "request_b64": B64.encode(registration.message.serialize()),
+        }),
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::OK);
+    let response = json_body(res).await;
+    let response = B64
+        .decode(response["response_b64"].as_str().unwrap())
+        .unwrap();
+    let response = RegistrationResponse::deserialize(&response).unwrap();
+    let upload = registration
+        .state
+        .finish(
+            &mut OsRng,
+            password,
+            response,
+            ClientRegistrationFinishParameters::default(),
+        )
+        .unwrap();
+    B64.encode(upload.message.serialize())
 }
 
 #[tokio::test]
@@ -46,70 +111,60 @@ async fn test_zk_register_login_incremental_sync_and_conflict() {
     let bundle = derive_key_bundle(b"alice-master-pw", &salt, params).unwrap();
     let vk = VaultKey::generate();
     let wrapped = vk.wrap(&bundle.master_encryption_key).unwrap();
-    let verifier_b64 = bundle.auth_key.registration_verifier_b64();
-
-    let res = app
-        .clone()
-        .oneshot(
-            Request::builder()
-                .method("POST")
-                .uri("/api/v1/auth/register")
-                .header("content-type", "application/json")
-                .body(Body::from(
-                    json!({
-                        "email": "alice@example.com",
-                        "salt_b64": B64.encode(salt),
-                        "kdf_params_json": serde_json::to_string(&params).unwrap(),
-                        "auth_verifier_b64": verifier_b64,
-                        "wrapped_vault_key_json": serde_json::to_string(&wrapped).unwrap()
-                    })
-                    .to_string(),
-                ))
-                .unwrap(),
-        )
-        .await
-        .unwrap();
+    let password = b"alice-master-pw";
+    let email = "alice@example.com";
+    let upload = opaque_upload(&app, email, password).await;
+    let res = post_json(
+        &app,
+        "/api/v1/auth/register",
+        json!({
+            "email": email,
+            "upload_b64": upload,
+            "salt_b64": B64.encode(salt),
+            "kdf_params_json": serde_json::to_string(&params).unwrap(),
+            "wrapped_vault_key_json": serde_json::to_string(&wrapped).unwrap(),
+        }),
+    )
+    .await;
     assert_eq!(res.status(), StatusCode::CREATED);
 
-    let res = app
-        .clone()
-        .oneshot(
-            Request::builder()
-                .method("POST")
-                .uri("/api/v1/auth/challenge")
-                .header("content-type", "application/json")
-                .body(Body::from(json!({"email": "alice@example.com"}).to_string()))
-                .unwrap(),
-        )
-        .await
-        .unwrap();
+    let login = ClientLogin::<SyncAuthSuite>::start(&mut OsRng, password).unwrap();
+    let res = post_json(
+        &app,
+        "/api/v1/auth/challenge",
+        json!({
+            "email": email,
+            "request_b64": B64.encode(login.message.serialize()),
+        }),
+    )
+    .await;
     assert_eq!(res.status(), StatusCode::OK);
-    let ch = json_body(res).await;
-    let challenge_id = ch["challenge_id"].as_str().unwrap().to_string();
-    let nonce_b64 = ch["nonce_b64"].as_str().unwrap().to_string();
-
-    let proof = client_proof(&verifier_b64, &nonce_b64);
-    let res = app
-        .clone()
-        .oneshot(
-            Request::builder()
-                .method("POST")
-                .uri("/api/v1/auth/login")
-                .header("content-type", "application/json")
-                .body(Body::from(
-                    json!({
-                        "challenge_id": challenge_id,
-                        "proof_b64": proof
-                    })
-                    .to_string(),
-                ))
-                .unwrap(),
-        )
-        .await
+    let challenge = json_body(res).await;
+    let response = B64
+        .decode(challenge["response_b64"].as_str().unwrap())
         .unwrap();
+    let response = CredentialResponse::deserialize(&response).unwrap();
+    let login = login
+        .state
+        .finish(
+            &mut OsRng,
+            password,
+            response,
+            ClientLoginFinishParameters::default(),
+        )
+        .unwrap();
+    let body = json!({
+        "challenge_id": challenge["challenge_id"],
+        "finalization_b64": B64.encode(login.message.serialize()),
+    });
+    let res = post_json(&app, "/api/v1/auth/login", body.clone()).await;
     assert_eq!(res.status(), StatusCode::OK);
     let login_data = json_body(res).await;
     let token = login_data["token"].as_str().unwrap().to_string();
+    assert_eq!(
+        post_json(&app, "/api/v1/auth/login", body).await.status(),
+        StatusCode::UNAUTHORIZED
+    );
 
     let item = VaultItem::new_login(
         "Example",
@@ -196,6 +251,42 @@ async fn test_zk_register_login_incremental_sync_and_conflict() {
     assert_eq!(res.status(), StatusCode::OK);
     let pulled = json_body(res).await;
     assert_eq!(pulled["items"].as_array().unwrap().len(), 1);
+    let cursor = pulled["next_cursor"].as_i64().unwrap();
+    let mut second = item.clone();
+    second.id = uuid::Uuid::new_v4();
+    let second_blob =
+        serde_json::to_string(&EncryptedItem::encrypt(&second, &vk).unwrap()).unwrap();
+    let res = authenticated_post(
+        &app,
+        "/api/v1/sync",
+        &token,
+        json!({
+            "items": [{
+                "id": second.id,
+                "revision": second.revision,
+                "updated_at": second.updated_at,
+                "deleted": false,
+                "encrypted_blob": second_blob
+            }]
+        }),
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::OK);
+    let incremental = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!("/api/v1/sync?cursor={cursor}"))
+                .header("authorization", format!("Bearer {token}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let incremental = json_body(incremental).await;
+    assert_eq!(incremental["items"].as_array().unwrap().len(), 1);
+    assert_eq!(incremental["items"][0]["id"], second.id.to_string());
+    assert!(incremental["next_cursor"].as_i64().unwrap() > cursor);
 
     let res = app
         .clone()
@@ -237,4 +328,94 @@ async fn test_zk_register_login_incremental_sync_and_conflict() {
         .await
         .unwrap();
     assert_eq!(res.status(), StatusCode::NO_CONTENT);
+    let pending =
+        json_body(authenticated_post(&app, "/api/v1/auth/totp/setup", &token, json!({})).await)
+            .await;
+    let pending_code = compute_totp(
+        &TotpConfig {
+            secret_base32: pending["secret_b32"].as_str().unwrap().into(),
+            digits: 6,
+            period: 30,
+            algorithm: TotpAlgorithm::Sha1,
+        },
+        chrono::Utc::now().timestamp() as u64,
+    )
+    .unwrap();
+    let res = authenticated_post(
+        &app,
+        "/api/v1/auth/totp/enable",
+        &token,
+        json!({ "code": pending_code }),
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
+    let res = authenticated_post(
+        &app,
+        "/api/v1/auth/totp/enable",
+        &token,
+        json!({ "code": pending_code, "current_code": code }),
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::NO_CONTENT);
+}
+
+#[tokio::test]
+async fn legacy_reenrollment_keeps_the_account_vault_and_mfa() {
+    let db = Database::open(":memory:").unwrap();
+    let time = chrono::Utc::now();
+    let old_account = UserRecord {
+        id: uuid::Uuid::new_v4().to_string(),
+        email: "legacy@example.com".into(),
+        salt_b64: "fixture-salt".into(),
+        kdf_params_json: "{}".into(),
+        auth_verifier_b64: "legacy-test-record".into(),
+        wrapped_vault_key_json: "existing-vault-envelope".into(),
+        totp_secret_b32: Some("GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ".into()),
+        totp_enabled: true,
+    };
+    db.create_user(&old_account, &time.to_rfc3339()).unwrap();
+    let code = "single-use-test-enrollment";
+    assert!(db
+        .issue_legacy_enrollment(
+            &old_account.email,
+            &Sha256::digest(code),
+            time.timestamp() + 60
+        )
+        .unwrap());
+    let app = build_router(AppState::new(
+        db.clone(),
+        JwtConfig {
+            secret: "test-jwt-secret".into(),
+        },
+        ServerSetup::new(&mut OsRng),
+    ));
+    let upload = opaque_upload(&app, &old_account.email, b"migration-fixture-password").await;
+    let mut request = json!({
+        "email": old_account.email,
+        "upload_b64": upload,
+        "enrollment_code": "incorrect-code",
+        "wrapped_vault_key_json": "replacement-must-be-ignored",
+    });
+    let endpoint = "/api/v1/auth/register";
+    assert_eq!(
+        post_json(&app, endpoint, request.clone()).await.status(),
+        StatusCode::UNAUTHORIZED
+    );
+    request["enrollment_code"] = json!(code);
+    let response = post_json(&app, endpoint, request.clone()).await;
+    assert_eq!(response.status(), StatusCode::CREATED);
+    assert_eq!(json_body(response).await["user_id"], old_account.id);
+    assert_eq!(
+        post_json(&app, endpoint, request).await.status(),
+        StatusCode::UNAUTHORIZED
+    );
+
+    let updated = db.get_user_by_id(&old_account.id).unwrap().unwrap();
+    assert!(updated.auth_verifier_b64.starts_with("opaque-v1:"));
+    assert_eq!(
+        updated.wrapped_vault_key_json,
+        old_account.wrapped_vault_key_json
+    );
+    assert_eq!(updated.totp_secret_b32, old_account.totp_secret_b32);
+    assert!(updated.totp_enabled);
 }

@@ -78,6 +78,18 @@ impl Drop for VaultItemPayload {
     }
 }
 
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq, Zeroize, ZeroizeOnDrop)]
+pub struct PasswordHistoryEntry {
+    pub pw: String,
+    pub at: String,
+}
+
+impl std::fmt::Debug for PasswordHistoryEntry {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PasswordHistoryEntry").field("at", &self.at).finish_non_exhaustive()
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct VaultItem {
     pub id: Uuid,
@@ -86,6 +98,10 @@ pub struct VaultItem {
     pub tags: Vec<String>,
     pub favorite: bool,
     pub payload: VaultItemPayload,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_fields: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub password_history: Vec<PasswordHistoryEntry>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
     pub revision: u64,
@@ -94,6 +110,14 @@ pub struct VaultItem {
 
 impl VaultItem {
     pub fn new_login(title: impl Into<String>, login: LoginData) -> Self {
+        Self::new(title, VaultItemPayload::Login(login))
+    }
+
+    pub fn new_secure_note(title: impl Into<String>, note: SecureNoteData) -> Self {
+        Self::new(title, VaultItemPayload::SecureNote(note))
+    }
+
+    fn new(title: impl Into<String>, payload: VaultItemPayload) -> Self {
         let now = Utc::now();
         Self {
             id: Uuid::new_v4(),
@@ -101,7 +125,9 @@ impl VaultItem {
             folder: None,
             tags: Vec::new(),
             favorite: false,
-            payload: VaultItemPayload::Login(login),
+            payload,
+            custom_fields: None,
+            password_history: Vec::new(),
             created_at: now,
             updated_at: now,
             revision: 1,
@@ -129,6 +155,7 @@ impl VaultItem {
         ItemMetadata {
             id: self.id,
             kind: self.kind(),
+            has_totp: matches!(&self.payload, VaultItemPayload::Login(login) if login.totp_secret.is_some()),
             title: self.title.clone(),
             folder: self.folder.clone(),
             tags: self.tags.clone(),
@@ -146,6 +173,8 @@ impl VaultItem {
 pub struct ItemMetadata {
     pub id: Uuid,
     pub kind: VaultItemKind,
+    #[serde(default)]
+    pub has_totp: bool,
     pub title: String,
     pub folder: Option<String>,
     pub tags: Vec<String>,

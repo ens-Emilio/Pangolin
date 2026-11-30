@@ -1,4 +1,5 @@
 use std::io;
+use std::path::PathBuf;
 use std::time::Duration;
 
 use tracing_subscriber::EnvFilter;
@@ -11,10 +12,12 @@ use vault_daemon::session::SessionManager;
 async fn main() {
     tracing_subscriber::fmt()
         .with_env_filter(EnvFilter::from_default_env().add_directive("info".parse().unwrap()))
+        .with_writer(io::stderr)
         .init();
 
     let args: Vec<String> = std::env::args().collect();
-    let session = SessionManager::new(Duration::from_secs(900));
+    let vault_path = std::env::var_os("PANGOLIN_VAULT_PATH").map(PathBuf::from);
+    let session = SessionManager::with_vault_path(Duration::from_secs(900), vault_path);
 
     if args.iter().any(|a| a == "--native-messaging") {
         let mut stdin = io::stdin().lock();

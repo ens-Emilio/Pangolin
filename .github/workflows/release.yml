@@ -46,22 +46,38 @@ jobs:
           projectPath: apps/desktop-app
           tagName: ${{ github.ref_name }}
           releaseName: 'Pangolin ${{ github.ref_name }}'
-          releaseDraft: false
+          releaseDraft: true
           prerelease: false
-      - name: Install Cosign
-        if: matrix.platform == 'ubuntu-22.04'
-        uses: sigstore/cosign-installer@v3
-      - name: Generate SHA-256 Checksums & Cosign / PGP Signatures
-        if: matrix.platform == 'ubuntu-22.04'
+  sign-release:
+    needs: build-desktop
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: sigstore/cosign-installer@v3
+      - name: Download packaged release assets
+        run: |
+          mkdir release-assets
+          gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --dir release-assets
+      - name: Generate and sign checksums
+        working-directory: release-assets
         env:
           GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
           GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
         run: |
-          sha256sum apps/desktop-app/src-tauri/target/release/bundle/**/* > SHA256SUMS.txt 2>/dev/null || true
-          if [ -s SHA256SUMS.txt ]; then
-            cosign sign-blob --yes --output-signature SHA256SUMS.txt.sig --output-certificate SHA256SUMS.txt.pem SHA256SUMS.txt || true
-            if [ -n "$GPG_PRIVATE_KEY" ]; then
-              echo "$GPG_PRIVATE_KEY" | gpg --batch --import
-              echo "$GPG_PASSPHRASE" | gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 --armor --detach-sign SHA256SUMS.txt
-            fi
+          set -euo pipefail
+          mapfile -d '' assets < <(find . -maxdepth 1 -type f ! -name 'SHA256SUMS.txt*' -printf '%f\0' | sort -z)
+          test "${#assets[@]}" -gt 0
+          sha256sum -- "${assets[@]}" > SHA256SUMS.txt
+          cosign sign-blob --yes --bundle SHA256SUMS.txt.sigstore.json SHA256SUMS.txt
+          cosign verify-blob --bundle SHA256SUMS.txt.sigstore.json \
+            --certificate-identity "https://github.com/$GITHUB_REPOSITORY/.github/workflows/release.yml@$GITHUB_REF" \
+            --certificate-oidc-issuer "https://token.actions.githubusercontent.com" SHA256SUMS.txt
+          if [ -n "$GPG_PRIVATE_KEY" ]; then
+            echo "$GPG_PRIVATE_KEY" | gpg --batch --import
+            echo "$GPG_PASSPHRASE" | gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 --armor --detach-sign SHA256SUMS.txt
           fi
+      - name: Attach checksums and signatures
+        run: gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --clobber release-assets/SHA256SUMS.txt*
+      - name: Publish signed release
+        run: gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false

@@ -42,18 +42,6 @@ export function calculateEntropyBits(password: string): number {
   return Math.log2(Math.pow(pool, password.length));
 }
 
-export function formatTotpCode(secret: string, nowMs: number = Date.now()): { code: string; remainingSec: number } {
-  const period = 30;
-  const remainingSec = period - (Math.floor(nowMs / 1000) % period);
-  let hash = 0;
-  for (let i = 0; i < secret.length; i++) {
-    hash = ((hash << 5) - hash) + secret.charCodeAt(i);
-    hash |= 0;
-  }
-  const code = String(Math.abs(hash) % 1000000).padStart(6, '0');
-  return { code, remainingSec };
-}
-
 export function extractHostname(url: string): string {
   try { return new URL(url).hostname; } catch { return ''; }
 }

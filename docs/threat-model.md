@@ -5,13 +5,13 @@
 - O `sync-server` armazena exclusivamente:
   - Identificadores opacos de conta e de itens (`UUID`).
   - Parâmetros públicos do KDF (`salt`, `memory_kib`, `iterations`, `parallelism`).
-  - Verificador de autenticação derivado da `AuthKey` (nunca da `MasterEncryptionKey`).
+  - Registro de autenticação OPAQUE. A configuração privada do protocolo fica fora do banco.
   - Blobs criptografados com AEAD (`XChaCha20-Poly1305`), revisões, timestamps e marcadores `deleted` (tombstones).
 
 ## 2. Hierarquia de Chaves
 1. **Master Key (`32 bytes`)**: Derivada da senha mestre + `salt` único de 16 bytes via **Argon2id**.
 2. **HKDF-SHA256**:
-   - `AuthKey` (`info = "pangolin-auth-key-v1"`): usada apenas para prova de conhecimento (desafio-resposta HMAC-SHA256) junto ao servidor.
+   - `AuthKey` (`info = "pangolin-auth-key-v1"`): reservada para compatibilidade com formatos anteriores. A autenticação do servidor usa OPAQUE.
    - `MasterEncryptionKey` (`info = "pangolin-mek-v1"`): usada exclusivamente para cifrar/decifrar a `VaultKey`.
 3. **Vault Key (`32 bytes` aleatórios)**: Chave efetiva que cifra cada item individualmente. Permite rotacionar a senha mestre recriptografando apenas o envelope da `VaultKey`.
 
@@ -24,7 +24,7 @@
 
 ## 3. Formato de Criptografia de Itens e AAD
 - Cada registro usa **XChaCha20-Poly1305** com nonce aleatório de **24 bytes (192 bits)** gerado por CSPRNG (`OsRng`).
-- **Additional Authenticated Data (AAD)**: `pangolin:v1:<item_id>:<revision>:<updated_at>` — impede que um servidor malicioso troque blobs entre itens, faça rollback de revisão ou adultere metadados de versão.
+- **Additional Authenticated Data (AAD)**: `pangolin:item:v<schema_version>:<item_id>:<revision>:<updated_at_ms>` autentica o vínculo do conteúdo à identidade e à versão do item. Detecção de rollback exige comparar com uma versão confiável persistida pelo cliente.
 
 ## 4. Ciclo de Vida na Memória (RAM)
 - Todas as estruturas com material sensível (`SecretBytes`, `MasterKey`, `AuthKey`, `MasterEncryptionKey`, `VaultKey`, senhas em texto claro) implementam `Zeroize` e `ZeroizeOnDrop`.
@@ -33,5 +33,5 @@
 
 ## 5. Isolamento no Navegador (Extensões)
 - O módulo `vault-wasm` roda **exclusivamente** no Background Service Worker (Chromium MV3) ou Background Script (Firefox), nunca em páginas web.
-- Content Scripts nunca recebem a `VaultKey`; solicitam apenas metadados filtrados por origem estrita (`protocol + host + port`) e, sob ação do usuário, os campos específicos a preencher.
+- O popup recebe metadados da origem exata da aba. O background verifica a aba e a origem novamente quando o usuário escolhe preencher, e injeta apenas os campos selecionados. A chave do cofre fica no WASM.
 - CSP estrita: `script-src 'self' 'wasm-unsafe-eval'; object-src 'self'`.

@@ -1,5 +1,7 @@
 # Auditoria de Segurança & Code Review — Pangolin v0.1.0
 
+Esta revisão histórica descreve a versão v0.1.0. Consulte [a configuração atual da autenticação](sync-auth.md) para versões que usam OPAQUE.
+
 Este documento apresenta a revisão técnica de segurança do **Pangolin Zero-Knowledge Vault** frente aos 7 requisitos essenciais de um gerenciador de senhas moderno.
 
 ## Resumo Executivo

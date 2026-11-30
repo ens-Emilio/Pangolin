@@ -29,7 +29,7 @@ function activate(context) {
 
   context.subscriptions.push(
     vscode.commands.registerCommand('pangolin.generatePassword', () => insertFromCli(['gen', '24'])),
-    vscode.commands.registerCommand('pangolin.generatePassphrase', () => insertFromCli(['passphrase', '5']))
+    vscode.commands.registerCommand('pangolin.generatePassphrase', () => insertFromCli(['passphrase']))
   );
 }
 

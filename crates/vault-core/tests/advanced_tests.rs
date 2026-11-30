@@ -29,12 +29,18 @@ fn test_pangolin_send_roundtrip() {
 #[test]
 fn test_csv_import_export_and_health_score() {
     let csv = "title,url,username,password\nGitHub,https://github.com,dev,Str0ng!Pass#2026!XYZ\nOldSite,http://old.local,user,12345\n";
-    let items = import_csv_logins(csv);
+    let items = import_csv_logins(csv).unwrap();
     assert_eq!(items.len(), 2);
 
-    let exported = export_csv_logins(&items);
+    let exported = export_csv_logins(&items).unwrap();
     assert!(exported.contains("GitHub"));
     assert!(exported.contains("OldSite"));
+
+    let quoted = "title,url,username,password\nSample,https://example.com,user,\"  with,comma and \"\"quote\"\"\n next line  \"\n";
+    let expected = import_csv_logins(quoted).unwrap();
+    let exported = export_csv_logins(&expected).unwrap();
+    let actual = import_csv_logins(&exported).unwrap();
+    assert_eq!(expected[0].payload, actual[0].payload);
 
     let health = compute_vault_health_score(&items);
     assert_eq!(health.total_items, 2);

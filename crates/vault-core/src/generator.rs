@@ -9,31 +9,8 @@ const DIGITS: &[u8] = b"0123456789";
 const SYMBOLS: &[u8] = b"!@#$%^&*()-_=+[]{}|;:,.<>?";
 const AMBIGUOUS: &[u8] = b"0O1lI";
 
-const WORDLIST: &[&str] = &[
-    "amber", "anchor", "apple", "arctic", "arrow", "atlas", "aurora", "autumn",
-    "bamboo", "beacon", "breeze", "bridge", "bronze", "canyon", "carbon", "castle",
-    "cedar", "cipher", "cloud", "cobalt", "comet", "compass", "coral", "cosmos",
-    "crimson", "crystal", "cypress", "dagger", "dawn", "delta", "desert", "diamond",
-    "dolphin", "dragon", "echo", "eclipse", "emerald", "ember", "falcon", "feather",
-    "fjord", "flint", "forest", "fortress", "fossil", "frost", "galaxy", "garden",
-    "glacier", "granite", "griffin", "harbor", "harvest", "haven", "horizon", "island",
-    "ivory", "jasper", "journey", "jungle", "kestrel", "kingdom", "lagoon", "lantern",
-    "laurel", "legend", "lemon", "leopard", "liberty", "lotus", "lunar", "magnet",
-    "maple", "marble", "meadow", "mercury", "meteor", "mirage", "monarch", "monsoon",
-    "mosaic", "mountain", "nebula", "nectar", "nimbus", "nomad", "oak", "oasis",
-    "obsidian", "ocean", "olive", "onyx", "opal", "oracle", "orbit", "orchid",
-    "osprey", "panther", "paradox", "pebble", "pelican", "pendulum", "pepper", "phantom",
-    "phoenix", "pillar", "pine", "pioneer", "planet", "prism", "pulsar", "quartz",
-    "quiver", "radian", "ranger", "raven", "redwood", "reef", "relic", "ridge",
-    "ripple", "river", "rocket", "ruby", "saffron", "sapphire", "saturn", "scarlet",
-    "scepter", "scroll", "sequoia", "shadow", "shield", "sierra", "signal", "silver",
-    "solstice", "sonic", "sparrow", "spectrum", "sphinx", "spiral", "spruce", "starlight",
-    "stellar", "storm", "summit", "sundial", "sunrise", "sunset", "talon", "temple",
-    "terra", "thistle", "thunder", "tiger", "timber", "titan", "topaz", "torch",
-    "torrent", "trail", "trident", "tundra", "tunnel", "umbra", "unicorn", "valley",
-    "vanguard", "vector", "velvet", "vertex", "voyager", "walnut", "warden", "wave",
-    "whisper", "willow", "winter", "wolf", "zenith", "zephyr", "zinc", "zodiac",
-];
+const WORDLIST: &str = include_str!("../wordlists/english.txt");
+pub const DEFAULT_PASSPHRASE_WORDS: usize = 8;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PasswordOptions {
@@ -112,8 +89,9 @@ pub fn generate_passphrase(word_count: usize, separator: &str) -> Result<String>
     if !(3..=16).contains(&word_count) {
         return Err(VaultError::Generator("word_count must be between 3 and 16".into()));
     }
+    let wordlist: Vec<_> = WORDLIST.lines().collect();
     let words: Vec<&str> = (0..word_count)
-        .map(|_| WORDLIST[OsRng.gen_range(0..WORDLIST.len())])
+        .map(|_| wordlist[OsRng.gen_range(0..wordlist.len())])
         .collect();
     Ok(words.join(separator))
 }

@@ -10,7 +10,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.1.37"
+version = "0.1.38"
 edition = "2021"
 license = "MIT"
 authors = ["Pangolin Contributors"]
@@ -18,6 +18,7 @@ authors = ["Pangolin Contributors"]
 [workspace.dependencies]
 # Cryptography
 argon2 = "0.5"
+opaque-ke = { version = "4.0.1", default-features = false, features = ["argon2", "ristretto255"] }
 chacha20poly1305 = { version = "0.10", features = ["std"] }
 hkdf = "0.12"
 hmac = "0.12"

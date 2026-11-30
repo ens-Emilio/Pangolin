@@ -13,3 +13,4 @@ path = "src/main.rs"
 vault-core = { path = "../vault-core" }
 chrono = { workspace = true }
 serde_json = { workspace = true }
+url = { workspace = true }

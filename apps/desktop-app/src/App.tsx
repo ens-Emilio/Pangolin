@@ -26,7 +26,6 @@ import {
   calculateEntropyBits,
   checkHibpKAnonymity,
   domainSupports2fa,
-  formatTotpCode,
   fuzzyMatch,
   generatePassword,
   type GeneratorOptions,
@@ -37,6 +36,7 @@ import {
   changeMasterPassword,
   computeTotpCode,
   deleteVaultItem,
+  emptyVaultTrash,
   exportCsvVault,
   exportEncryptedVaultJson,
   generatePassphraseCmd,
@@ -44,8 +44,12 @@ import {
   getVaultStatus,
   importCsvVault,
   listVaultItems,
+  listVaultTrash,
   lockVaultBackend,
+  migrateLegacyVaultStorage,
   resetVaultBackend,
+  restoreVaultItem,
+  type TrashItem,
   toggleContentProtection,
   unlockOrCreateVault,
   unlockWithRecoveryKey,
@@ -55,7 +59,7 @@ import { LOCALE_LABELS, TRANSLATIONS, type Locale } from './i18n/translations';
 import { EntropyMeter } from './components/EntropyMeter';
 import { PangolinLogo } from './components/PangolinLogo';
 
-const APP_VERSION = 'v0.1.37';
+const APP_VERSION = 'v0.1.38';
 const AUTO_LOCK_MS = 5 * 60 * 1000;
 
 type PanelMode = 'none' | 'generator' | 'audit' | 'export' | 'themes';
@@ -86,7 +90,7 @@ export function App() {
   const [compactMode, setCompactMode] = useState(false);
   const [showVirtualKeyboard, setShowVirtualKeyboard] = useState(false);
   const [statusFilter, setStatusFilter] = useState<'all' | 'weak' | 'no-totp'>('all');
-  const [undoDeleted, setUndoDeleted] = useState<VaultItem | null>(null);
+  const [undoDeleted, setUndoDeleted] = useState<TrashItem | null>(null);
   const [autoDestructEnabled, setAutoDestructEnabled] = useState<boolean>(
     () => typeof window !== 'undefined' && localStorage.getItem('pangolin-autodestruct') === '1'
   );
@@ -126,20 +130,7 @@ export function App() {
       return {};
     }
   });
-  const [pwHistoryMap, setPwHistoryMap] = useState<Record<string, Array<{ pw: string; at: string }>>>(() => {
-    try {
-      return JSON.parse(localStorage.getItem('pangolin-pw-history') || '{}');
-    } catch {
-      return {};
-    }
-  });
-  const [trashItems, setTrashItems] = useState<Array<{ item: VaultItem; deletedAt: string }>>(() => {
-    try {
-      return JSON.parse(localStorage.getItem('pangolin-trash') || '[]');
-    } catch {
-      return [];
-    }
-  });
+  const [trashItems, setTrashItems] = useState<TrashItem[]>([]);
   const [showTrash, setShowTrash] = useState(false);
   const [duressHash, setDuressHash] = useState<string>(
     () => (typeof window !== 'undefined' ? localStorage.getItem('pangolin-duress-hash') || '' : '')
@@ -160,13 +151,6 @@ export function App() {
   const [argonIters, setArgonIters] = useState<number>(3);
   const [argonThreads, setArgonThreads] = useState<number>(4);
   const [customFieldsInput, setCustomFieldsInput] = useState('');
-  const [customFieldsMap, setCustomFieldsMap] = useState<Record<string, string>>(() => {
-    try {
-      return JSON.parse(localStorage.getItem('pangolin-custom-fields') || '{}');
-    } catch {
-      return {};
-    }
-  });
   const [threeColLayout, setThreeColLayout] = useState(false);
   const [siteRuleDomain, setSiteRuleDomain] = useState('');
   const [siteRules, setSiteRules] = useState<Record<string, { length: number; symbols: boolean }>>(() => {
@@ -248,7 +232,7 @@ export function App() {
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [copiedTimer, setCopiedTimer] = useState<{ id: string; seconds: number } | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
-  const [totpCache, setTotpCache] = useState<Record<string, { code: string; remainingSec: number }>>({});
+  const [totpCache, setTotpCache] = useState<Record<string, { code: string; remainingSec: number } | null>>({});
 
   // Generator state
   const [genOpts, setGenOpts] = useState<GeneratorOptions>({
@@ -279,8 +263,10 @@ export function App() {
   useEffect(() => {
     getVaultStatus()
       .then((status) => {
-        setVaultInitialized(status.initialized);
-        if (!status.initialized) {
+        setVaultInitialized(status.initialized || Boolean(status.storage_error));
+        if (status.storage_error) {
+          setAuthStatus({ tone: 'danger', message: status.storage_error });
+        } else if (!status.initialized) {
           setAuthStatus({ tone: 'warning', message: t.createVaultDesc });
         }
       })
@@ -318,7 +304,7 @@ export function App() {
 
   useEffect(() => {
     if (panelMode === 'export' && isUnlocked) {
-      exportEncryptedVaultJson(items)
+      exportEncryptedVaultJson()
         .then(setEncryptedPayload)
         .catch(() => {});
     }
@@ -336,8 +322,8 @@ export function App() {
     let cancelled = false;
     Promise.all(
       withTotp.map(async (item) => {
-        const res = await computeTotpCode(item.totpSecret!, nowMs);
-        return [item.id, res] as const;
+        const result = await computeTotpCode(item.totpSecret!, nowMs).catch(() => null);
+        return [item.id, result] as const;
       })
     ).then((entries) => {
       if (!cancelled) {
@@ -366,6 +352,11 @@ export function App() {
     await lockVaultBackend().catch(() => {});
     setIsUnlocked(false);
     setItems([]);
+    setTrashItems([]);
+    setUndoDeleted(null);
+    setCustomFieldsInput('');
+    setItemTotp('');
+    setTotpCache({});
     setMasterPw('');
     setShowMasterPw(false);
     setSearchQuery('');
@@ -451,16 +442,19 @@ export function App() {
       setAuthStatus({ tone: 'warning', message: t.derivingKey });
       try {
         await unlockWithRecoveryKey(recoveryInput.trim(), newRecoveryPw);
-        const loaded = await listVaultItems();
+        await migrateLegacyVaultStorage();
+        const [loaded, trash] = await Promise.all([listVaultItems(), listVaultTrash()]);
         setItems(loaded);
+        setTrashItems(trash);
         setIsUnlocked(true);
         setRecoveryMode(false);
         setRecoveryInput('');
         setNewRecoveryPw('');
         setAuthStatus({ tone: 'success', message: t.recoverySuccess });
-      } catch {
+      } catch (error) {
+        await lockVaultBackend().catch(() => {});
         setAuthInvalid(true);
-        setAuthStatus({ tone: 'danger', message: t.recoveryInvalid });
+        setAuthStatus({ tone: 'danger', message: String(error) });
       } finally {
         setAuthBusy(false);
       }
@@ -483,6 +477,7 @@ export function App() {
     setAuthInvalid(false);
     setAuthStatus({ tone: 'warning', message: t.derivingKey });
 
+    let backendUnlocked = false;
     try {
       // Feature #6: Check Duress Password first — opens empty decoy vault
       if (duressHash && vaultInitialized) {
@@ -503,19 +498,28 @@ export function App() {
       }
       const effectivePw = keyfileHash ? `${masterPw}::kf:${keyfileHash}` : masterPw;
       const result = await unlockOrCreateVault(effectivePw);
+      backendUnlocked = true;
       if (result.created && result.recoveryKey) {
         setNewVaultRecoveryKey(result.recoveryKey);
         setVaultInitialized(true);
       }
-      const loaded = await listVaultItems();
+      await migrateLegacyVaultStorage();
+      const [loaded, trash] = await Promise.all([listVaultItems(), listVaultTrash()]);
       setItems(loaded);
+      setTrashItems(trash);
       setAuthStatus({ tone: 'success', message: t.vaultUnlocked });
       setIsUnlocked(true);
       setFailedAttempts(0);
       appendSecLog('unlock_success');
       setMasterPw('');
       setConfirmMasterPw('');
-    } catch {
+    } catch (error) {
+      if (backendUnlocked || String(error) !== 'INVALID_MASTER_PASSWORD') {
+        await lockVaultBackend().catch(() => {});
+        setAuthInvalid(true);
+        setAuthStatus({ tone: 'danger', message: String(error) });
+        return;
+      }
       const nextFails = failedAttempts + 1;
       setFailedAttempts(nextFails);
       appendSecLog(`unlock_failed (#${nextFails})`);
@@ -549,10 +553,20 @@ export function App() {
   };
 
   const handleResetVault = async () => {
-    await resetVaultBackend().catch(() => {});
+    try {
+      await resetVaultBackend();
+    } catch (error) {
+      setAuthStatus({ tone: 'danger', message: String(error) });
+      return;
+    }
     setVaultInitialized(false);
     setIsUnlocked(false);
     setItems([]);
+    setTrashItems([]);
+    setUndoDeleted(null);
+    setCustomFieldsInput('');
+    setItemTotp('');
+    setTotpCache({});
     setMasterPw('');
     setConfirmMasterPw('');
     setRecoveryMode(false);
@@ -634,7 +648,7 @@ export function App() {
   };
 
   const generateDiceware = async () => {
-    const phrase = await generatePassphraseCmd(5, '-');
+    const phrase = await generatePassphraseCmd();
     setGeneratedPw(phrase);
     setGenHistory((prev) => [phrase, ...prev.filter((p) => p !== phrase)].slice(0, 10));
   };
@@ -677,18 +691,6 @@ export function App() {
 
     try {
       if (editingId) {
-        const prevItem = items.find((it) => it.id === editingId);
-        if (prevItem && prevItem.password !== itemPass) {
-          setPwHistoryMap((prev) => {
-            const list = [
-              { pw: prevItem.password, at: new Date().toISOString().slice(0, 16).replace('T', ' ') },
-              ...(prev[editingId] || []),
-            ].slice(0, 10);
-            const next = { ...prev, [editingId]: list };
-            localStorage.setItem('pangolin-pw-history', JSON.stringify(next));
-            return next;
-          });
-        }
         const updated = await updateLoginItem({
           id: editingId,
           title: itemTitle.trim(),
@@ -696,6 +698,7 @@ export function App() {
           domain: itemDomain.trim(),
           password: itemPass,
           totpSecret: itemTotp.trim() || undefined,
+          customFields: customFieldsInput.trim() || undefined,
           tags: parsedTags,
         });
         setItems((prev) => prev.map((it) => (it.id === editingId ? updated : it)));
@@ -707,6 +710,7 @@ export function App() {
           domain: itemDomain.trim(),
           password: itemPass,
           totpSecret: itemTotp.trim() || undefined,
+          customFields: customFieldsInput.trim() || undefined,
           tags: parsedTags,
         });
         setItems((prev) => [created, ...prev]);
@@ -722,14 +726,6 @@ export function App() {
             return next;
           });
         }
-        if (customFieldsInput.trim()) {
-          setCustomFieldsMap((prev) => {
-            const next = { ...prev, [created.id]: customFieldsInput.trim() };
-            localStorage.setItem('pangolin-custom-fields', JSON.stringify(next));
-            return next;
-          });
-          setCustomFieldsInput('');
-        }
         setFormFeedback(t.credentialSaved);
       }
 
@@ -740,6 +736,7 @@ export function App() {
       setItemPass('');
       setItemTotp('');
       setItemTags('');
+      setCustomFieldsInput('');
       setShowFormPass(false);
       setFormErrors({});
       window.setTimeout(() => setFormFeedback(null), 3000);
@@ -749,40 +746,30 @@ export function App() {
   };
 
   const handleDeleteItem = async (id: string) => {
-    const target = items.find((i) => i.id === id) ?? null;
     try {
-      await deleteVaultItem(id);
+      const deleted = await deleteVaultItem(id);
       setItems((prev) => prev.filter((item) => item.id !== id));
       if (editingId === id) {
         handleResetForm();
       }
       setConfirmDeleteId(null);
-      if (target) {
-        setTrashItems((prev) => {
-          const next = [{ item: target, deletedAt: new Date().toISOString().slice(0, 10) }, ...prev].slice(0, 50);
-          localStorage.setItem('pangolin-trash', JSON.stringify(next));
-          return next;
-        });
-        setUndoDeleted(target);
-        window.setTimeout(() => setUndoDeleted((cur) => (cur?.id === target.id ? null : cur)), 6000);
-      }
-    } catch (err) {
-      setFormFeedback(String(err));
+      setTrashItems((prev) => [deleted, ...prev.filter((item) => item.id !== id)]);
+      setUndoDeleted(deleted);
+      window.setTimeout(() => setUndoDeleted((cur) => (cur?.id === id ? null : cur)), 6000);
+    } catch (error) {
+      setFormFeedback(String(error));
     }
   };
 
-  const handleUndoDelete = async () => {
-    if (!undoDeleted) return;
-    const restored = await addLoginItem({
-      title: undoDeleted.title,
-      username: undoDeleted.username,
-      domain: undoDeleted.domain,
-      password: undoDeleted.password,
-      totpSecret: undoDeleted.totpSecret,
-      tags: undoDeleted.tags,
-    });
-    setItems((prev) => [restored, ...prev]);
-    setUndoDeleted(null);
+  const handleRestoreItem = async (id: string) => {
+    try {
+      const restored = await restoreVaultItem(id);
+      setItems((prev) => [restored, ...prev.filter((item) => item.id !== id)]);
+      setTrashItems((prev) => prev.filter((item) => item.id !== id));
+      setUndoDeleted((item) => item?.id === id ? null : item);
+    } catch (error) {
+      setFormFeedback(String(error));
+    }
   };
 
   const handleLoadForEdit = (item: VaultItem) => {
@@ -793,6 +780,7 @@ export function App() {
     setItemPass(item.password);
     setItemTotp(item.totpSecret ?? '');
     setItemTags(item.tags.join(', '));
+    setCustomFieldsInput(item.customFields ?? '');
     setFormErrors({});
     setFormFeedback(null);
   };
@@ -805,6 +793,7 @@ export function App() {
     setItemPass('');
     setItemTotp('');
     setItemTags('');
+    setCustomFieldsInput('');
     setFormErrors({});
     setFormFeedback(null);
   };
@@ -1639,9 +1628,14 @@ export function App() {
                     {trashItems.length > 0 && (
                       <button
                         type="button"
-                        onClick={() => {
-                          setTrashItems([]);
-                          localStorage.setItem('pangolin-trash', '[]');
+                        onClick={async () => {
+                          try {
+                            await emptyVaultTrash();
+                            setTrashItems([]);
+                            setUndoDeleted(null);
+                          } catch (error) {
+                            setFormFeedback(String(error));
+                          }
                         }}
                         className="pangolin-btn pangolin-btn-danger pangolin-btn-sm"
                       >
@@ -1653,28 +1647,13 @@ export function App() {
                     <p className="text-[var(--muted)]">Lixeira vazia.</p>
                   ) : (
                     trashItems.map((entry) => (
-                      <div key={entry.item.id} className="flex items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-1.5">
+                      <div key={entry.id} className="flex items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-1.5">
                         <span className="truncate text-[var(--text)]">
-                          {entry.item.title} <span className="text-[var(--muted)]">({entry.deletedAt})</span>
+                          {entry.title} <span className="text-[var(--muted)]">({entry.deleted_at.slice(0, 10)})</span>
                         </span>
                         <button
                           type="button"
-                          onClick={async () => {
-                            const restored = await addLoginItem({
-                              title: entry.item.title,
-                              username: entry.item.username,
-                              domain: entry.item.domain,
-                              password: entry.item.password,
-                              totpSecret: entry.item.totpSecret,
-                              tags: entry.item.tags,
-                            });
-                            setItems((prev) => [restored, ...prev]);
-                            setTrashItems((prev) => {
-                              const next = prev.filter((x) => x.item.id !== entry.item.id);
-                              localStorage.setItem('pangolin-trash', JSON.stringify(next));
-                              return next;
-                            });
-                          }}
+                          onClick={() => void handleRestoreItem(entry.id)}
                           className="pangolin-btn pangolin-btn-secondary pangolin-btn-sm"
                         >
                           Restaurar
@@ -1705,9 +1684,22 @@ export function App() {
                     const isRevealed = !!revealedIds[item.id];
                     const isCopied = copiedTimer?.id === item.id;
                     const isConfirmingDelete = confirmDeleteId === item.id;
-                    const totp = item.totpSecret
-                      ? (totpCache[item.id] ?? formatTotpCode(item.totpSecret, nowMs))
-                      : null;
+                    const totp = item.totpSecret ? totpCache[item.id] : undefined;
+
+                    if (item.secureNote !== undefined) {
+                      return (
+                        <li key={item.id} className="pangolin-glass-row rounded-[10px] p-3">
+                          <details>
+                            <summary>{item.title}</summary>
+                            <pre className="whitespace-pre-wrap break-words">{item.secureNote}</pre>
+                          </details>
+                          <button type="button" className="pangolin-btn pangolin-btn-secondary pangolin-btn-sm"
+                            onClick={() => isConfirmingDelete ? void handleDeleteItem(item.id) : setConfirmDeleteId(item.id)}>
+                            {isConfirmingDelete ? t.confirm : t.delete}
+                          </button>
+                        </li>
+                      );
+                    }
 
                     return (
                       <li
@@ -1758,7 +1750,7 @@ export function App() {
                                 HTTP
                               </span>
                             )}
-                            {item.domain && (
+                            {item.domain && !item.domain.startsWith('androidapp://') && (
                               <a
                                 href={
                                   item.domain.startsWith('http')
@@ -1794,7 +1786,8 @@ export function App() {
                               </button>
                             </div>
 
-                            {totp && (
+                            {totp === null && <span role="status">TOTP indisponível</span>}
+                          {totp && (
                               <button
                                 type="button"
                                 onClick={() =>
@@ -2615,17 +2608,20 @@ export function App() {
                           onChange={async (e) => {
                             const file = e.target.files?.[0];
                             if (!file) return;
-                            const text = await file.text();
-                            const count = await importCsvVault(text);
-                            const loaded = await listVaultItems();
-                            setItems(loaded);
-                            setCsvImportMsg(`+${count} items imported`);
-                            window.setTimeout(() => setCsvImportMsg(null), 3000);
+                            try {
+                              const count = await importCsvVault(await file.text());
+                              setItems(await listVaultItems());
+                              setCsvImportMsg(`+${count} credenciais importadas`);
+                            } catch (error) {
+                              setCsvImportMsg(String(error));
+                            } finally {
+                              e.target.value = '';
+                            }
                           }}
                         />
                       </label>
                       {csvImportMsg && (
-                        <span className="text-[0.8rem] text-[var(--success)]">{csvImportMsg}</span>
+                        <span role="status" className="text-[0.8rem]">{csvImportMsg}</span>
                       )}
                     </div>
                     <div className="pangolin-glass-well mt-2 flex flex-col gap-2 rounded-[8px] p-3">
@@ -2682,7 +2678,7 @@ export function App() {
               </span>
               <button
                 type="button"
-                onClick={() => void handleUndoDelete()}
+                onClick={() => void handleRestoreItem(undoDeleted.id)}
                 className="pangolin-btn pangolin-btn-primary pangolin-btn-sm"
               >
                 Desfazer

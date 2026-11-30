@@ -271,57 +271,69 @@ pub fn open_pangolin_send(
     aead_decrypt(&key, &nonce, &ct, SEND_AAD)
 }
 
-/// Imports standard CSV (title,url,username,password) as VaultItems (Chrome/Firefox/Bitwarden CSV).
-pub fn import_csv_logins(csv_content: &str) -> Vec<VaultItem> {
-    let mut out = Vec::new();
-    for (idx, line) in csv_content.lines().enumerate() {
-        let trimmed = line.trim();
-        if trimmed.is_empty() {
+/// Imports login records from Pangolin, Chromium, Firefox, or Bitwarden CSV.
+pub fn import_csv_logins(csv_content: &str) -> Result<Vec<VaultItem>> {
+    let invalid_csv = |err: csv::Error| VaultError::Encoding(err.to_string());
+    let mut reader = csv::Reader::from_reader(csv_content.as_bytes());
+    let headers = reader.headers().map_err(invalid_csv)?;
+    let column = |aliases: &[&str]| {
+        headers.iter().position(|header| {
+            aliases.iter().any(|alias| header.trim().eq_ignore_ascii_case(alias))
+        })
+    };
+    let required = |aliases: &[&str]| {
+        column(aliases).ok_or_else(|| VaultError::Encoding(format!("missing CSV column {}", aliases[0])))
+    };
+    let title = column(&["title", "name"]);
+    let url = required(&["url", "login_uri"])?;
+    let username = required(&["username", "login_username"])?;
+    let password = required(&["password", "login_password"])?;
+    let kind = column(&["type"]);
+    let notes = column(&["notes"]);
+    let totp = column(&["login_totp", "totp"]);
+    let mut items = Vec::new();
+
+    for (index, row) in reader.records().enumerate() {
+        let row = row.map_err(invalid_csv)?;
+        let field = |column| row.get(column).unwrap_or_default();
+        if kind.is_some_and(|column| field(column) != "login") {
             continue;
         }
-        if idx == 0 && trimmed.to_lowercase().contains("username") {
-            continue;
-        }
-        let cols: Vec<&str> = trimmed.split(',').map(|s| s.trim().trim_matches('"')).collect();
-        if cols.len() >= 4 {
-            out.push(VaultItem::new_login(
-                cols[0],
-                LoginData {
-                    username: cols[2].to_string(),
-                    password: cols[3].to_string(),
-                    urls: if cols[1].is_empty() {
-                        vec![]
-                    } else {
-                        vec![cols[1].to_string()]
-                    },
-                    totp_secret: None,
-                    notes: None,
-                },
-            ));
-        }
+        let optional_field = |column: Option<usize>| {
+            column.map(field).filter(|value| !value.is_empty()).map(str::to_owned)
+        };
+        let domain = field(url);
+        let title = optional_field(title)
+            .or_else(|| (!domain.is_empty()).then(|| domain.to_owned()))
+            .unwrap_or_else(|| format!("Imported login {}", index + 1));
+        items.push(VaultItem::new_login(title, LoginData {
+            username: field(username).to_owned(),
+            password: field(password).to_owned(),
+            urls: (!domain.is_empty()).then(|| domain.to_owned()).into_iter().collect(),
+            totp_secret: optional_field(totp),
+            notes: optional_field(notes),
+        }));
     }
-    out
+    Ok(items)
 }
 
-/// Exports VaultItems to CSV (title,url,username,password).
-pub fn export_csv_logins(items: &[VaultItem]) -> String {
-    let mut out = String::from("title,url,username,password\n");
-    for item in items {
-        if item.deleted {
-            continue;
-        }
+/// Exports the login fields supported by the Pangolin CSV format.
+pub fn export_csv_logins(items: &[VaultItem]) -> Result<String> {
+    let invalid_csv = |err: csv::Error| VaultError::Encoding(err.to_string());
+    let mut writer = csv::Writer::from_writer(Vec::new());
+    writer.write_record(["title", "url", "username", "password"]).map_err(invalid_csv)?;
+    for item in items.iter().filter(|item| !item.deleted) {
         if let VaultItemPayload::Login(login) = &item.payload {
-            let url = login.urls.first().cloned().unwrap_or_default();
-            out.push_str(&format!(
-                "\"{}\",\"{}\",\"{}\",\"{}\"\n",
-                item.title.replace('"', "\"\""),
-                url.replace('"', "\"\""),
-                login.username.replace('"', "\"\""),
-                login.password.replace('"', "\"\""),
-            ));
+            writer.write_record([
+                item.title.as_str(),
+                login.urls.first().map_or("", String::as_str),
+                &login.username,
+                &login.password,
+            ]).map_err(invalid_csv)?;
         }
     }
-    out
+    let bytes = writer.into_inner().map_err(|err| VaultError::Encoding(err.to_string()))?;
+    String::from_utf8(bytes).map_err(|err| VaultError::Encoding(err.to_string()))
 }
 
 // Feature #25: Encrypted binary attachments (PDF, .pem, images) sealed with XChaCha20-Poly1305

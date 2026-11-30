@@ -1,4 +1,4 @@
-# Pangolin — Zero-Knowledge Password Manager (`v0.1.37`)
+# Pangolin — Zero-Knowledge Password Manager (`v0.1.38`)
 
 **Português (BR)** · [English](README.en.md) · [Español](README.es.md)
 
@@ -28,9 +28,16 @@ Monorepo open-source em **Rust + TypeScript** para um gerenciador de senhas **Ze
 - `crates/vault-daemon` — Daemon local para sessão em memória, autolock, clipboard e Native Messaging.
 - `crates/sync-server` — Servidor Axum + SQLite para autenticação Zero-Knowledge e sincronização offline-first.
 - `apps/desktop-app` — Aplicativo desktop **Tauri v2** + **React 19** + **Tailwind CSS v4**.
-- `apps/browser-extension` — Extensão de navegador TypeScript para **Chromium (MV3)** e **Firefox** com verificação de domínio contra phishing.
+- `apps/browser-extension` — Extensão de navegador para Chromium, Firefox e Safari. Abre backups criptografados via WASM e verifica a origem antes de preencher.
+- `apps/desktop-app/src-tauri/gen/android` — Aplicativo Android com cofre nativo e serviço de preenchimento.
 
 ## Comandos Principais
+
+A [documentação de autenticação e sincronização](docs/sync-auth.md) descreve a configuração do servidor e a migração de contas e cursores anteriores.
+
+O helper `pangolin git-credential` exige `PANGOLIN_GIT_ORIGIN` com a URL autorizada para `PANGOLIN_GIT_TOKEN`. Quando a URL inclui o caminho de um repositório, habilite `credential.useHttpPath` no Git para que o helper receba esse caminho.
+
+O modo `vault-daemon --native-messaging` carrega o arquivo apontado por `PANGOLIN_VAULT_PATH` após receber uma solicitação `unlock` com a senha mestra pelo protocolo Native Messaging. Em seguida, o cliente pode listar logins, solicitar o preenchimento por origem e bloquear a sessão. A extensão distribuída usa o cofre local em WASM.
 
 ### Aplicativo Desktop (Tauri v2)
 ```bash
@@ -52,7 +59,7 @@ pnpm dev
 # Executar todos os testes do workspace Rust
 cargo test --workspace
 
-# Iniciar servidor de sincronização
+# Iniciar após configurar os segredos descritos no guia de sincronização
 cargo run -p sync-server
 
 # Iniciar daemon local
@@ -61,13 +68,17 @@ cargo run -p vault-daemon
 
 ### Extensão de Navegador
 ```bash
-cd apps/browser-extension && pnpm install && pnpm build
+rustup target add wasm32-unknown-unknown
+cargo install wasm-bindgen-cli --version 0.2.130 --locked
+cd apps/browser-extension && pnpm install --frozen-lockfile && pnpm build
 ```
 
 ## Segurança & Documentação
 
 - [Auditoria de Segurança & Code Review](docs/SECURITY_AUDIT.md)
 - [Modelo de Ameaças](docs/threat-model.md)
+- [Configuração e migração do servidor](docs/sync-auth.md)
+- [Build e preenchimento no Android](docs/MOBILE.md)
 - [Política de Segurança](SECURITY.md)
 - [Changelog](CHANGELOG.md)
 

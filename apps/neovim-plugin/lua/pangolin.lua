@@ -22,7 +22,7 @@ function M.gen_password(len)
 end
 
 function M.gen_passphrase(words)
-  local out = run_cli({ "passphrase", tostring(words or 5) })
+  local out = run_cli({ "passphrase", words and tostring(words) or nil })
   if out then
     vim.fn.setreg("+", out)
     vim.notify("Pangolin: passphrase copied to clipboard", vim.log.levels.INFO)

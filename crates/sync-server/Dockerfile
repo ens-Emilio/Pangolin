@@ -1,9 +1,9 @@
-FROM rust:1.83-slim AS builder
+FROM rust:1.97-slim-bookworm AS builder
 WORKDIR /app
-COPY Cargo.toml ./
+COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
 COPY apps ./apps
-RUN cargo build --release -p sync-server
+RUN cargo build --locked --release -p sync-server
 
 FROM debian:bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*

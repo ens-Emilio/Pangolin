@@ -92,6 +92,8 @@ fn test_rfc6238_totp_vectors() {
     assert_eq!(parsed.digits, 6);
     assert_eq!(parsed.period, 30);
     assert_eq!(compute_totp(&parsed, 1_700_000_000).unwrap().len(), 6);
+    let empty = TotpConfig { secret_base32: " - = ".into(), ..parsed };
+    assert!(compute_totp(&empty, 59).is_err());
 }
 
 #[test]

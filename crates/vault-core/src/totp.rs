@@ -51,6 +51,9 @@ pub fn compute_totp(config: &TotpConfig, unix_timestamp_secs: u64) -> Result<Str
         .flat_map(|c| c.to_uppercase())
         .collect();
 
+    if cleaned.is_empty() {
+        return Err(VaultError::Totp("missing base32 secret".into()));
+    }
     let key = BASE32_NOPAD
         .decode(cleaned.as_bytes())
         .map_err(|e| VaultError::Totp(format!("invalid base32 secret: {e}")))?;

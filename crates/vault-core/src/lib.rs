@@ -1,5 +1,6 @@
 pub mod advanced;
 pub mod alias;
+pub mod auth;
 pub mod audit;
 pub mod crypto;
 pub mod error;

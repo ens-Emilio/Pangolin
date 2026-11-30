@@ -66,10 +66,15 @@ impl Database {
                 created_at TEXT NOT NULL
             );
 
-            CREATE TABLE IF NOT EXISTS auth_challenges (
-                id TEXT PRIMARY KEY,
-                user_id TEXT NOT NULL,
-                nonce_b64 TEXT NOT NULL,
+            CREATE TABLE IF NOT EXISTS legacy_enrollments (
+                user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+                digest BLOB NOT NULL,
+                expires_at INTEGER NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS pending_totp (
+                user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+                secret_b32 TEXT NOT NULL,
                 expires_at INTEGER NOT NULL
             );
 
@@ -86,6 +91,24 @@ impl Database {
 
             CREATE INDEX IF NOT EXISTS idx_vault_items_user_rev
                 ON vault_items(user_id, revision);
+
+            CREATE TABLE IF NOT EXISTS sync_changes (
+                cursor INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id TEXT NOT NULL,
+                item_id TEXT NOT NULL,
+                UNIQUE (user_id, item_id),
+                FOREIGN KEY (user_id, item_id) REFERENCES vault_items(user_id, id) ON DELETE CASCADE
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_sync_changes_user_cursor ON sync_changes(user_id, cursor);
+
+            INSERT INTO sync_changes (user_id, item_id)
+            SELECT items.user_id, items.id FROM vault_items items
+            WHERE NOT EXISTS (
+                SELECT 1 FROM sync_changes
+                WHERE user_id = items.user_id AND item_id = items.id
+            )
+            ORDER BY items.user_id, items.id;
 
             CREATE TABLE IF NOT EXISTS webauthn_credentials (
                 id TEXT PRIMARY KEY,
@@ -183,6 +206,38 @@ impl Database {
         Ok(())
     }
 
+    pub fn issue_legacy_enrollment(&self, email: &str, digest: &[u8], expires: i64) -> rusqlite::Result<bool> {
+        let affected = self.conn.lock().unwrap().execute(
+            "INSERT INTO legacy_enrollments (user_id, digest, expires_at)
+             SELECT id, ?2, ?3 FROM users WHERE email = ?1 AND auth_verifier_b64 NOT LIKE 'opaque-v1:%'
+             ON CONFLICT(user_id) DO UPDATE SET digest = excluded.digest, expires_at = excluded.expires_at",
+            params![email, digest, expires],
+        )?;
+        Ok(affected == 1)
+    }
+
+    pub(crate) fn enroll_legacy_user(
+        &self, email: &str, digest: &[u8], record: &str, now: i64,
+    ) -> rusqlite::Result<Option<String>> {
+        let mut conn = self.conn.lock().unwrap();
+        let tx = conn.transaction()?;
+        let user_id: Option<String> = tx.query_row(
+            "UPDATE users SET auth_verifier_b64 = ?3 WHERE email = ?1
+             AND auth_verifier_b64 NOT LIKE 'opaque-v1:%'
+             AND EXISTS (
+                SELECT 1 FROM legacy_enrollments WHERE user_id = users.id AND digest = ?2 AND expires_at >= ?4
+             )
+             RETURNING id",
+            params![email, digest, record, now],
+            |row| row.get(0),
+        ).optional()?;
+        if let Some(id) = &user_id {
+            tx.execute("DELETE FROM legacy_enrollments WHERE user_id = ?1", params![id])?;
+        }
+        tx.commit()?;
+        Ok(user_id)
+    }
+
     pub fn get_user_by_email(&self, email: &str) -> rusqlite::Result<Option<UserRecord>> {
         let conn = self.conn.lock().unwrap();
         conn.query_row(
@@ -227,55 +282,67 @@ impl Database {
         .optional()
     }
 
-    pub fn set_user_totp(&self, user_id: &str, secret_b32: &str, enabled: bool) -> rusqlite::Result<()> {
+    pub fn set_pending_totp(&self, user_id: &str, secret_b32: &str, expires_at: i64) -> rusqlite::Result<()> {
         let conn = self.conn.lock().unwrap();
         conn.execute(
-            "UPDATE users SET totp_secret_b32 = ?1, totp_enabled = ?2 WHERE id = ?3",
-            params![secret_b32, enabled as i64, user_id],
+            "INSERT INTO pending_totp (user_id, secret_b32, expires_at) VALUES (?1, ?2, ?3)
+             ON CONFLICT(user_id) DO UPDATE SET secret_b32 = excluded.secret_b32, expires_at = excluded.expires_at",
+            params![user_id, secret_b32, expires_at],
         )?;
         Ok(())
     }
 
-    pub fn store_challenge(&self, id: &str, user_id: &str, nonce_b64: &str, expires_at: i64) -> rusqlite::Result<()> {
-        let conn = self.conn.lock().unwrap();
-        conn.execute(
-            "INSERT INTO auth_challenges (id, user_id, nonce_b64, expires_at) VALUES (?1, ?2, ?3, ?4)",
-            params![id, user_id, nonce_b64, expires_at],
-        )?;
-        Ok(())
+    pub fn pending_totp(&self, user_id: &str, now: i64) -> rusqlite::Result<Option<String>> {
+        self.conn.lock().unwrap().query_row(
+            "SELECT secret_b32 FROM pending_totp WHERE user_id = ?1 AND expires_at >= ?2",
+            params![user_id, now],
+            |row| row.get(0),
+        ).optional()
     }
 
-    pub fn take_challenge(&self, id: &str) -> rusqlite::Result<Option<(String, String, i64)>> {
-        let conn = self.conn.lock().unwrap();
-        let row = conn
-            .query_row(
-                "SELECT user_id, nonce_b64, expires_at FROM auth_challenges WHERE id = ?1",
-                params![id],
-                |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?)),
-            )
-            .optional()?;
-        if row.is_some() {
-            conn.execute("DELETE FROM auth_challenges WHERE id = ?1", params![id])?;
+    pub fn confirm_totp(&self, user: &UserRecord, secret: &str, now: i64) -> rusqlite::Result<bool> {
+        let mut conn = self.conn.lock().unwrap();
+        let tx = conn.transaction()?;
+        let updated = tx.execute(
+            "UPDATE users SET totp_secret_b32 = ?1, totp_enabled = 1
+             WHERE id = ?2 AND totp_enabled = ?3 AND totp_secret_b32 IS ?4
+             AND EXISTS (
+                SELECT 1 FROM pending_totp WHERE user_id = ?2 AND secret_b32 = ?1 AND expires_at >= ?5
+             )",
+            params![secret, user.id, user.totp_enabled, user.totp_secret_b32, now],
+        )? == 1;
+        if updated {
+            tx.execute("DELETE FROM pending_totp WHERE user_id = ?1", params![user.id])?;
         }
-        Ok(row)
+        tx.commit()?;
+        Ok(updated)
     }
 
-    pub fn pull_items(&self, user_id: &str, since_revision: i64) -> rusqlite::Result<Vec<StoredSyncItem>> {
+    pub fn pull_items(&self, user_id: &str, cursor: i64) -> rusqlite::Result<(Vec<StoredSyncItem>, i64)> {
         let conn = self.conn.lock().unwrap();
         let mut stmt = conn.prepare(
-            "SELECT id, revision, updated_at, deleted, encrypted_blob
-             FROM vault_items WHERE user_id = ?1 AND revision > ?2 ORDER BY revision ASC",
+            "SELECT items.id, items.revision, items.updated_at, items.deleted, items.encrypted_blob, changes.cursor
+             FROM sync_changes changes
+             JOIN vault_items items ON items.user_id = changes.user_id AND items.id = changes.item_id
+             WHERE changes.user_id = ?1 AND changes.cursor > ?2 ORDER BY changes.cursor",
         )?;
-        let rows = stmt.query_map(params![user_id, since_revision], |row| {
-            Ok(StoredSyncItem {
+        let rows = stmt.query_map(params![user_id, cursor], |row| {
+            Ok((StoredSyncItem {
                 id: row.get(0)?,
                 revision: row.get(1)?,
                 updated_at: row.get(2)?,
                 deleted: row.get::<_, i64>(3)? != 0,
                 encrypted_blob: row.get(4)?,
-            })
+            }, row.get::<_, i64>(5)?))
         })?;
-        rows.collect()
+        let mut items = Vec::new();
+        let mut next_cursor = cursor;
+        for row in rows {
+            let (item, sequence) = row?;
+            items.push(item);
+            next_cursor = sequence;
+        }
+        Ok((items, next_cursor))
     }
 
     pub fn push_items(
@@ -325,7 +392,7 @@ impl Database {
                     if item.revision <= server_item.revision {
                         conflicts.push(SyncConflict {
                             id: item.id.clone(),
-                            expected_revision: server_item.revision + 1,
+                            expected_revision: server_item.revision.saturating_add(1),
                             server_item,
                         });
                     } else {
@@ -347,6 +414,12 @@ impl Database {
             }
         }
 
+        for item in &accepted {
+            tx.execute(
+                "INSERT OR REPLACE INTO sync_changes (user_id, item_id) VALUES (?1, ?2)",
+                params![user_id, item.id],
+            )?;
+        }
         tx.commit()?;
         Ok((accepted, conflicts))
     }
