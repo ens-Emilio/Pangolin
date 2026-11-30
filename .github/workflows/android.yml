@@ -21,9 +21,9 @@ jobs:
         working-directory: apps/desktop-app
         run: |
           pnpm install --frozen-lockfile || pnpm install
-          pnpm build -- --base=./
-          mkdir -p src-tauri/gen/android/app/src/main/assets/dist
-          cp -r dist/* src-tauri/gen/android/app/src/main/assets/dist/
+          pnpm build
+          mkdir -p src-tauri/gen/android/app/src/main/assets
+          cp -r dist/* src-tauri/gen/android/app/src/main/assets/
       - uses: actions/setup-java@v4
         with:
           distribution: temurin

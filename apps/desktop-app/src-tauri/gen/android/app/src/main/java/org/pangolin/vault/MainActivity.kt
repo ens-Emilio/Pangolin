@@ -27,7 +27,7 @@ class MainActivity : AppCompatActivity() {
         )
 
         val assetLoader = WebViewAssetLoader.Builder()
-            .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
+            .addPathHandler("/", WebViewAssetLoader.AssetsPathHandler(this))
             .build()
 
         val webView = WebView(this).apply {
@@ -45,6 +45,6 @@ class MainActivity : AppCompatActivity() {
         }
 
         setContentView(webView)
-        webView.loadUrl("https://appassets.androidplatform.net/assets/dist/index.html")
+        webView.loadUrl("https://appassets.androidplatform.net/index.html")
     }
 }
