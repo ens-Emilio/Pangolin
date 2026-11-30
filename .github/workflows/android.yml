@@ -11,6 +11,19 @@ jobs:
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build Pangolin Web UI
+        working-directory: apps/desktop-app
+        run: |
+          pnpm install --frozen-lockfile || pnpm install
+          pnpm build -- --base=./
+          mkdir -p src-tauri/gen/android/app/src/main/assets/dist
+          cp -r dist/* src-tauri/gen/android/app/src/main/assets/dist/
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
