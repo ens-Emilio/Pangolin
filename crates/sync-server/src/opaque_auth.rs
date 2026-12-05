@@ -225,7 +225,11 @@ pub(crate) async fn challenge(
     )
     .map_err(|_| bad_message())?;
     let challenge_id = Uuid::new_v4();
-    let mut pending = state.exchanges.pending.lock().unwrap();
+    let mut pending = state
+        .exchanges
+        .pending
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
     pending.retain(|_, entry| entry.started_at.elapsed() < CHALLENGE_TTL);
     pending.insert(
         challenge_id,
@@ -249,7 +253,7 @@ pub(crate) async fn login(
         .exchanges
         .pending
         .lock()
-        .unwrap()
+        .unwrap_or_else(|e| e.into_inner())
         .remove(&req.challenge_id)
         .filter(|entry| entry.started_at.elapsed() < CHALLENGE_TTL)
         .ok_or_else(unauthorized)?;

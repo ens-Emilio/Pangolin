@@ -49,8 +49,12 @@ impl SessionManager {
         }
     }
 
+    fn lock_state(&self) -> std::sync::MutexGuard<'_, SessionState> {
+        self.inner.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     pub fn load_encrypted_items(&self, items: Vec<EncryptedItem>) {
-        let mut st = self.inner.lock().unwrap();
+        let mut st = self.lock_state();
         st.encrypted_items = items;
     }
 
@@ -69,7 +73,7 @@ impl SessionManager {
         let bundle = bundle?;
         let vk = VaultKey::unwrap(wrapped, &bundle.master_encryption_key)?;
 
-        let mut st = self.inner.lock().unwrap();
+        let mut st = self.lock_state();
         st.vault_key = Some(vk);
         st.last_activity = Instant::now();
         Ok(())
@@ -88,7 +92,7 @@ impl SessionManager {
         let salt = B64.decode(file.salt_b64).map_err(|error| VaultError::Encoding(error.to_string()))?;
         let bundle = derive_key_bundle(password.as_bytes(), &salt, file.kdf_params)?;
         let key = VaultKey::unwrap(&file.wrapped_vault_key, &bundle.master_encryption_key)?;
-        let mut st = self.inner.lock().unwrap();
+        let mut st = self.lock_state();
         st.encrypted_items = file.items;
         st.vault_key = Some(key);
         st.last_activity = Instant::now();
@@ -96,12 +100,12 @@ impl SessionManager {
     }
 
     pub fn lock(&self) {
-        let mut st = self.inner.lock().unwrap();
+        let mut st = self.lock_state();
         st.vault_key = None;
     }
 
     pub fn is_unlocked(&self) -> bool {
-        let mut st = self.inner.lock().unwrap();
+        let mut st = self.lock_state();
         if st.vault_key.is_some() && st.last_activity.elapsed() >= st.auto_lock_timeout {
             st.vault_key = None;
         }
@@ -109,7 +113,7 @@ impl SessionManager {
     }
 
     pub fn check_inactivity(&self) -> bool {
-        let mut st = self.inner.lock().unwrap();
+        let mut st = self.lock_state();
         if st.vault_key.is_some() && st.last_activity.elapsed() >= st.auto_lock_timeout {
             st.vault_key = None;
             return true;
@@ -118,7 +122,7 @@ impl SessionManager {
     }
 
     pub fn list_for_origin(&self, origin: &str) -> Result<Vec<ItemMetadata>> {
-        let mut st = self.inner.lock().unwrap();
+        let mut st = self.lock_state();
         if st.vault_key.is_some() && st.last_activity.elapsed() >= st.auto_lock_timeout {
             st.vault_key = None;
         }
@@ -142,7 +146,7 @@ impl SessionManager {
     }
 
     pub fn decrypt_item(&self, item_id: uuid::Uuid) -> Result<VaultItem> {
-        let mut st = self.inner.lock().unwrap();
+        let mut st = self.lock_state();
         if st.vault_key.is_some() && st.last_activity.elapsed() >= st.auto_lock_timeout {
             st.vault_key = None;
         }

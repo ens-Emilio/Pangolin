@@ -1,0 +1,4 @@
+Contact: mailto:security@pangolin-vault.org
+Policy: https://github.com/zens/Pangolin/blob/main/SECURITY.md
+Preferred-Languages: pt-BR, en, es
+Expires: 2027-12-31T23:59:59.000Z

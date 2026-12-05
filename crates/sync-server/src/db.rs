@@ -187,7 +187,7 @@ impl Database {
     }
 
     pub fn create_user(&self, user: &UserRecord, created_at: &str) -> rusqlite::Result<()> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         conn.execute(
             "INSERT INTO users (id, email, salt_b64, kdf_params_json, auth_verifier_b64, wrapped_vault_key_json, totp_secret_b32, totp_enabled, created_at)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
@@ -207,7 +207,7 @@ impl Database {
     }
 
     pub fn issue_legacy_enrollment(&self, email: &str, digest: &[u8], expires: i64) -> rusqlite::Result<bool> {
-        let affected = self.conn.lock().unwrap().execute(
+        let affected = self.conn.lock().unwrap_or_else(|e| e.into_inner()).execute(
             "INSERT INTO legacy_enrollments (user_id, digest, expires_at)
              SELECT id, ?2, ?3 FROM users WHERE email = ?1 AND auth_verifier_b64 NOT LIKE 'opaque-v1:%'
              ON CONFLICT(user_id) DO UPDATE SET digest = excluded.digest, expires_at = excluded.expires_at",
@@ -219,7 +219,7 @@ impl Database {
     pub(crate) fn enroll_legacy_user(
         &self, email: &str, digest: &[u8], record: &str, now: i64,
     ) -> rusqlite::Result<Option<String>> {
-        let mut conn = self.conn.lock().unwrap();
+        let mut conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         let tx = conn.transaction()?;
         let user_id: Option<String> = tx.query_row(
             "UPDATE users SET auth_verifier_b64 = ?3 WHERE email = ?1
@@ -239,7 +239,7 @@ impl Database {
     }
 
     pub fn get_user_by_email(&self, email: &str) -> rusqlite::Result<Option<UserRecord>> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         conn.query_row(
             "SELECT id, email, salt_b64, kdf_params_json, auth_verifier_b64, wrapped_vault_key_json, totp_secret_b32, totp_enabled
              FROM users WHERE email = ?1",
@@ -261,7 +261,7 @@ impl Database {
     }
 
     pub fn get_user_by_id(&self, id: &str) -> rusqlite::Result<Option<UserRecord>> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         conn.query_row(
             "SELECT id, email, salt_b64, kdf_params_json, auth_verifier_b64, wrapped_vault_key_json, totp_secret_b32, totp_enabled
              FROM users WHERE id = ?1",
@@ -283,7 +283,7 @@ impl Database {
     }
 
     pub fn set_pending_totp(&self, user_id: &str, secret_b32: &str, expires_at: i64) -> rusqlite::Result<()> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         conn.execute(
             "INSERT INTO pending_totp (user_id, secret_b32, expires_at) VALUES (?1, ?2, ?3)
              ON CONFLICT(user_id) DO UPDATE SET secret_b32 = excluded.secret_b32, expires_at = excluded.expires_at",
@@ -293,7 +293,7 @@ impl Database {
     }
 
     pub fn pending_totp(&self, user_id: &str, now: i64) -> rusqlite::Result<Option<String>> {
-        self.conn.lock().unwrap().query_row(
+        self.conn.lock().unwrap_or_else(|e| e.into_inner()).query_row(
             "SELECT secret_b32 FROM pending_totp WHERE user_id = ?1 AND expires_at >= ?2",
             params![user_id, now],
             |row| row.get(0),
@@ -301,7 +301,7 @@ impl Database {
     }
 
     pub fn confirm_totp(&self, user: &UserRecord, secret: &str, now: i64) -> rusqlite::Result<bool> {
-        let mut conn = self.conn.lock().unwrap();
+        let mut conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         let tx = conn.transaction()?;
         let updated = tx.execute(
             "UPDATE users SET totp_secret_b32 = ?1, totp_enabled = 1
@@ -319,7 +319,7 @@ impl Database {
     }
 
     pub fn pull_items(&self, user_id: &str, cursor: i64) -> rusqlite::Result<(Vec<StoredSyncItem>, i64)> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         let mut stmt = conn.prepare(
             "SELECT items.id, items.revision, items.updated_at, items.deleted, items.encrypted_blob, changes.cursor
              FROM sync_changes changes
@@ -350,7 +350,7 @@ impl Database {
         user_id: &str,
         items: &[StoredSyncItem],
     ) -> rusqlite::Result<(Vec<StoredSyncItem>, Vec<SyncConflict>)> {
-        let mut conn = self.conn.lock().unwrap();
+        let mut conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         let tx = conn.transaction()?;
         let mut accepted = Vec::new();
         let mut conflicts = Vec::new();
@@ -435,7 +435,7 @@ impl Database {
         public_key_b64: &str,
         created_at: &str,
     ) -> rusqlite::Result<()> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         conn.execute(
             "INSERT INTO webauthn_credentials (id, user_id, label, credential_id_b64, public_key_b64, sign_count, created_at)
              VALUES (?1, ?2, ?3, ?4, ?5, 0, ?6)",
@@ -448,7 +448,7 @@ impl Database {
         &self,
         user_id: &str,
     ) -> rusqlite::Result<Vec<WebAuthnCredentialRecord>> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         let mut stmt = conn.prepare(
             "SELECT id, label, credential_id_b64, public_key_b64, sign_count, created_at
              FROM webauthn_credentials WHERE user_id = ?1 ORDER BY created_at DESC",
@@ -515,7 +515,7 @@ impl Database {
         max_views: i64,
         created_at: &str,
     ) -> rusqlite::Result<()> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         conn.execute(
             "INSERT INTO pangolin_sends (id, owner_id, nonce_b64, ciphertext_b64, expires_at, remaining_views, created_at)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
@@ -525,7 +525,7 @@ impl Database {
     }
 
     pub fn consume_send(&self, id: &str, now_ts: i64) -> rusqlite::Result<Option<SendRecord>> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         let rec: Option<SendRecord> = conn
             .query_row(
                 "SELECT id, nonce_b64, ciphertext_b64, expires_at, remaining_views
@@ -559,7 +559,7 @@ impl Database {
         platform: &str,
         last_seen: &str,
     ) -> rusqlite::Result<()> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         conn.execute(
             "INSERT INTO user_devices (id, user_id, device_name, platform, last_seen, revoked)
              VALUES (?1, ?2, ?3, ?4, ?5, 0)",
@@ -569,7 +569,7 @@ impl Database {
     }
 
     pub fn list_devices(&self, user_id: &str) -> rusqlite::Result<Vec<DeviceRecord>> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         let mut stmt = conn.prepare(
             "SELECT id, device_name, platform, last_seen, revoked FROM user_devices WHERE user_id = ?1",
         )?;
@@ -588,7 +588,7 @@ impl Database {
     }
 
     pub fn create_team(&self, id: &str, name: &str, owner_id: &str, created_at: &str) -> rusqlite::Result<()> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         conn.execute(
             "INSERT INTO teams (id, name, owner_id, created_at) VALUES (?1, ?2, ?3, ?4)",
             params![id, name, owner_id, created_at],
@@ -597,7 +597,7 @@ impl Database {
     }
 
     pub fn list_teams(&self, owner_id: &str) -> rusqlite::Result<Vec<TeamRecord>> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         let mut stmt = conn.prepare("SELECT id, name, owner_id, created_at FROM teams WHERE owner_id = ?1")?;
         let rows = stmt
             .query_map(params![owner_id], |row| {
@@ -620,7 +620,7 @@ impl Database {
         wait_hours: i64,
         created_at: &str,
     ) -> rusqlite::Result<()> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         conn.execute(
             "INSERT INTO emergency_access (id, grantor_id, grantee_email, wait_hours, status, created_at)
              VALUES (?1, ?2, ?3, ?4, 'idle', ?5)",
@@ -630,7 +630,7 @@ impl Database {
     }
 
     pub fn list_emergency_access(&self, grantor_id: &str) -> rusqlite::Result<Vec<EmergencyRecord>> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         let mut stmt = conn.prepare(
             "SELECT id, grantee_email, wait_hours, status, created_at FROM emergency_access WHERE grantor_id = ?1",
         )?;

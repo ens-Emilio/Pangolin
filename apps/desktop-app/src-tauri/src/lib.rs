@@ -10,19 +10,21 @@ use chrono::{Duration, Utc};
 use serde::{Deserialize, Serialize};
 use hmac::{Hmac, Mac};
 use sha2::Sha256;
-use tauri::{Manager, State, WebviewWindow};
+use tauri::{Manager, State};
 use uuid::Uuid;
 use vault_core::models::PasswordHistoryEntry;
 use vault_core::{
-    audit_vault_items, compute_totp, derive_key_bundle, generate_passphrase, generate_password,
-    generate_salt, AuditReport, EncryptedItem, KdfParams, LoginData, PasswordOptions, RecoveryKey, SecureNoteData,
-    TotpAlgorithm, TotpConfig, VaultExportBundle, VaultItem, VaultItemPayload, VaultKey,
-    WrappedVaultKey,
+    audit_vault_items, derive_key_bundle, generate_salt, AuditReport, EncryptedItem, KdfParams,
+    LoginData, RecoveryKey, SecureNoteData, VaultExportBundle, VaultItem, VaultItemPayload,
+    VaultKey, WrappedVaultKey,
 };
 use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
 #[cfg(target_os = "android")]
 mod android;
+mod mobile_bridge;
+mod tools;
+pub use tools::PlatformCapabilities;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct PersistedVaultFile {
@@ -89,7 +91,7 @@ impl DesktopVaultState {
     fn open(path: Result<PathBuf, String>) -> Self {
         let state = Self::default();
         {
-            let mut vault = state.inner.lock().unwrap();
+            let mut vault = state.inner.lock().unwrap_or_else(|e| e.into_inner());
             vault.storage_error = path.and_then(|path| vault.load_from_disk(path)).err();
         }
         state
@@ -162,7 +164,7 @@ impl VaultMemory {
 
 #[tauri::command]
 fn vault_status(state: State<'_, DesktopVaultState>) -> VaultStatusResponse {
-    let st = state.inner.lock().unwrap();
+    let st = state.inner.lock().unwrap_or_else(|e| e.into_inner());
     VaultStatusResponse {
         initialized: st.salt_b64.is_some() && st.wrapped_vault_key.is_some(),
         has_recovery_key: st.recovery_wrapped_vault_key.is_some(),
@@ -192,7 +194,7 @@ fn create_vault(
         .map_err(|e| e.to_string())?;
     let recovery_key_str = rk.to_formatted();
 
-    let mut st = state.inner.lock().unwrap();
+    let mut st = state.inner.lock().unwrap_or_else(|e| e.into_inner());
     st.check_storage()?;
     if st.wrapped_vault_key.is_some() {
         return Err("vault already initialized".into());
@@ -217,7 +219,7 @@ fn create_vault(
 
 #[tauri::command]
 fn unlock_vault(master_password: String, state: State<'_, DesktopVaultState>) -> Result<bool, String> {
-    unlock_password(&mut state.inner.lock().unwrap(), master_password)?;
+    unlock_password(&mut state.inner.lock().unwrap_or_else(|e| e.into_inner()), master_password)?;
     Ok(true)
 }
 
@@ -245,7 +247,7 @@ fn unlock_with_recovery_key(
     mut new_master_password: String,
     state: State<'_, DesktopVaultState>,
 ) -> Result<bool, String> {
-    let mut st = state.inner.lock().unwrap();
+    let mut st = state.inner.lock().unwrap_or_else(|e| e.into_inner());
     let recovery_wrapped = st
         .recovery_wrapped_vault_key
         .as_ref()
@@ -281,7 +283,7 @@ fn unlock_with_recovery_key(
 
 #[tauri::command]
 fn lock_vault_cmd(state: State<'_, DesktopVaultState>) {
-    let mut st = state.inner.lock().unwrap();
+    let mut st = state.inner.lock().unwrap_or_else(|e| e.into_inner());
     st.vault_key = None;
     st.last_unlock = None;
 }
@@ -292,7 +294,7 @@ fn change_master_password(
     mut new_master_password: String,
     state: State<'_, DesktopVaultState>,
 ) -> Result<bool, String> {
-    let mut st = state.inner.lock().unwrap();
+    let mut st = state.inner.lock().unwrap_or_else(|e| e.into_inner());
     let salt_b64 = st.salt_b64.as_ref().ok_or("vault not initialized")?;
     let wrapped = st
         .wrapped_vault_key
@@ -328,7 +330,7 @@ fn change_master_password(
 
 #[tauri::command]
 fn reset_vault(state: State<'_, DesktopVaultState>) -> Result<(), String> {
-    let mut st = state.inner.lock().unwrap();
+    let mut st = state.inner.lock().unwrap_or_else(|e| e.into_inner());
     let path = st.check_storage()?;
     match fs::remove_file(path) {
         Ok(()) => {}
@@ -346,7 +348,7 @@ fn reset_vault(state: State<'_, DesktopVaultState>) -> Result<(), String> {
 
 #[tauri::command]
 fn list_items(state: State<'_, DesktopVaultState>) -> Result<Vec<VaultItem>, String> {
-    let st = state.inner.lock().unwrap();
+    let st = state.inner.lock().unwrap_or_else(|e| e.into_inner());
     let vk = st.vault_key.as_ref().ok_or("vault is locked")?;
     let mut out = Vec::new();
     for enc in &st.encrypted_items {
@@ -369,7 +371,7 @@ fn add_login_item(
     custom_fields: Option<String>,
     state: State<'_, DesktopVaultState>,
 ) -> Result<VaultItem, String> {
-    let mut st = state.inner.lock().unwrap();
+    let mut st = state.inner.lock().unwrap_or_else(|e| e.into_inner());
     let vk = st.vault_key.as_ref().ok_or("vault is locked")?;
     let mut item = VaultItem::new_login(
         title,
@@ -406,7 +408,7 @@ fn update_login_item(
     state: State<'_, DesktopVaultState>,
 ) -> Result<VaultItem, String> {
     let uuid = Uuid::parse_str(&id).map_err(|e| e.to_string())?;
-    let mut st = state.inner.lock().unwrap();
+    let mut st = state.inner.lock().unwrap_or_else(|e| e.into_inner());
     let vk = st.vault_key.as_ref().ok_or("vault is locked")?;
     let pos = st
         .encrypted_items
@@ -463,7 +465,7 @@ fn migrate_legacy_storage(
     legacy: LegacyStorage,
     state: State<'_, DesktopVaultState>,
 ) -> Result<(), String> {
-    migrate_legacy(&mut state.inner.lock().unwrap(), legacy)
+    migrate_legacy(&mut state.inner.lock().unwrap_or_else(|e| e.into_inner()), legacy)
 }
 
 fn migrate_legacy(st: &mut VaultMemory, legacy: LegacyStorage) -> Result<(), String> {
@@ -580,7 +582,7 @@ struct TrashItem {
 
 #[tauri::command]
 fn list_trash(state: State<'_, DesktopVaultState>) -> Result<Vec<TrashItem>, String> {
-    let mut st = state.inner.lock().unwrap();
+    let mut st = state.inner.lock().unwrap_or_else(|e| e.into_inner());
     st.vault_key.as_ref().ok_or("vault is locked")?;
     let cutoff = Utc::now() - Duration::days(30);
     if st.encrypted_items.iter().any(|item| item.deleted && item.updated_at < cutoff) {
@@ -623,18 +625,18 @@ fn set_item_deleted(st: &mut VaultMemory, id: &str, deleted: bool) -> Result<Vau
 
 #[tauri::command]
 fn delete_item(id: String, state: State<'_, DesktopVaultState>) -> Result<TrashItem, String> {
-    let item = set_item_deleted(&mut state.inner.lock().unwrap(), &id, true)?;
+    let item = set_item_deleted(&mut state.inner.lock().unwrap_or_else(|e| e.into_inner()), &id, true)?;
     Ok(TrashItem { id: item.id, title: item.title, deleted_at: item.updated_at })
 }
 
 #[tauri::command]
 fn restore_item(id: String, state: State<'_, DesktopVaultState>) -> Result<VaultItem, String> {
-    set_item_deleted(&mut state.inner.lock().unwrap(), &id, false)
+    set_item_deleted(&mut state.inner.lock().unwrap_or_else(|e| e.into_inner()), &id, false)
 }
 
 #[tauri::command]
 fn empty_trash(state: State<'_, DesktopVaultState>) -> Result<(), String> {
-    let mut st = state.inner.lock().unwrap();
+    let mut st = state.inner.lock().unwrap_or_else(|e| e.into_inner());
     st.vault_key.as_ref().ok_or("vault is locked")?;
     let mut next = st.clone();
     next.encrypted_items.retain(|item| !item.deleted);
@@ -644,32 +646,8 @@ fn empty_trash(state: State<'_, DesktopVaultState>) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn generate_password_cmd(options: PasswordOptions) -> Result<String, String> {
-    generate_password(&options).map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-fn generate_passphrase_cmd(word_count: usize, separator: String) -> Result<String, String> {
-    generate_passphrase(word_count, &separator).map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-fn compute_totp_cmd(secret_base32: String, unix_timestamp_secs: u64) -> Result<String, String> {
-    compute_totp(
-        &TotpConfig {
-            secret_base32,
-            digits: 6,
-            period: 30,
-            algorithm: TotpAlgorithm::Sha1,
-        },
-        unix_timestamp_secs,
-    )
-    .map_err(|e| e.to_string())
-}
-
-#[tauri::command]
 fn audit_vault(state: State<'_, DesktopVaultState>) -> Result<AuditReport, String> {
-    let st = state.inner.lock().unwrap();
+    let st = state.inner.lock().unwrap_or_else(|e| e.into_inner());
     let vk = st.vault_key.as_ref().ok_or("vault is locked")?;
     let items: Vec<VaultItem> = st
         .encrypted_items
@@ -684,7 +662,7 @@ fn audit_vault(state: State<'_, DesktopVaultState>) -> Result<AuditReport, Strin
 fn export_encrypted_vault(
     state: State<'_, DesktopVaultState>,
 ) -> Result<VaultExportBundle, String> {
-    let st = state.inner.lock().unwrap();
+    let st = state.inner.lock().unwrap_or_else(|e| e.into_inner());
     let salt_b64 = st.salt_b64.clone().ok_or("vault not initialized")?;
     let wrapped_vault_key = st
         .wrapped_vault_key
@@ -702,7 +680,7 @@ fn export_encrypted_vault(
 
 #[tauri::command]
 fn import_csv_cmd(csv: String, state: State<'_, DesktopVaultState>) -> Result<usize, String> {
-    let mut st = state.inner.lock().unwrap();
+    let mut st = state.inner.lock().unwrap_or_else(|e| e.into_inner());
     let vk = st.vault_key.clone().ok_or("vault is locked")?;
     let imported = vault_core::advanced::import_csv_logins(&csv).map_err(|e| e.to_string())?;
     let count = imported.len();
@@ -718,8 +696,65 @@ fn import_csv_cmd(csv: String, state: State<'_, DesktopVaultState>) -> Result<us
 }
 
 #[tauri::command]
+fn import_encrypted_backup_cmd(
+    bundle_json: String,
+    backup_password: String,
+    state: State<'_, DesktopVaultState>,
+) -> Result<usize, String> {
+    let bundle: VaultExportBundle =
+        serde_json::from_str(&bundle_json).map_err(|e| format!("invalid backup JSON: {e}"))?;
+    let incoming = vault_core::importers::decrypt_export_bundle(&bundle, &backup_password)
+        .map_err(|e| format!("failed to decrypt backup: {e}"))?;
+    let mut st = state.inner.lock().unwrap_or_else(|e| e.into_inner());
+    let vk = st.vault_key.clone().ok_or("vault is locked")?;
+    let existing_ids: std::collections::HashSet<Uuid> =
+        st.encrypted_items.iter().map(|i| i.id).collect();
+    let mut encrypted = Vec::new();
+    for item in incoming {
+        if existing_ids.contains(&item.id) {
+            continue;
+        }
+        encrypted.push(EncryptedItem::encrypt(&item, &vk).map_err(|e| e.to_string())?);
+    }
+    let count = encrypted.len();
+    let mut next = st.clone();
+    next.encrypted_items.extend(encrypted);
+    next.persist()?;
+    *st = next;
+    Ok(count)
+}
+
+#[tauri::command]
+fn import_external_vault_cmd(
+    format: String,
+    content: String,
+    state: State<'_, DesktopVaultState>,
+) -> Result<usize, String> {
+    let imported = match format.to_lowercase().as_str() {
+        "bitwarden" => vault_core::importers::import_bitwarden_json(&content),
+        "keepass" => vault_core::importers::import_keepass_csv(&content),
+        "1password" => vault_core::importers::import_1password_csv(&content),
+        other => return Err(format!("unsupported import format: {other}")),
+    }
+    .map_err(|e| e.to_string())?;
+    let mut st = state.inner.lock().unwrap_or_else(|e| e.into_inner());
+    let vk = st.vault_key.clone().ok_or("vault is locked")?;
+    let count = imported.len();
+    let encrypted = imported
+        .iter()
+        .map(|item| EncryptedItem::encrypt(item, &vk))
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| e.to_string())?;
+    let mut next = st.clone();
+    next.encrypted_items.extend(encrypted);
+    next.persist()?;
+    *st = next;
+    Ok(count)
+}
+
+#[tauri::command]
 fn export_csv_cmd(state: State<'_, DesktopVaultState>) -> Result<String, String> {
-    let st = state.inner.lock().unwrap();
+    let st = state.inner.lock().unwrap_or_else(|e| e.into_inner());
     let vk = st.vault_key.as_ref().ok_or("vault is locked")?;
     let items: Vec<VaultItem> = st
         .encrypted_items
@@ -734,7 +769,7 @@ fn export_csv_cmd(state: State<'_, DesktopVaultState>) -> Result<String, String>
 fn vault_health_score_cmd(
     state: State<'_, DesktopVaultState>,
 ) -> Result<vault_core::advanced::VaultHealthScore, String> {
-    let st = state.inner.lock().unwrap();
+    let st = state.inner.lock().unwrap_or_else(|e| e.into_inner());
     let vk = st.vault_key.as_ref().ok_or("vault is locked")?;
     let items: Vec<VaultItem> = st
         .encrypted_items
@@ -750,7 +785,7 @@ fn create_rotated_backup(
     max_backups: Option<usize>,
     state: State<'_, DesktopVaultState>,
 ) -> Result<String, String> {
-    let st = state.inner.lock().unwrap();
+    let st = state.inner.lock().unwrap_or_else(|e| e.into_inner());
     let src = st.storage_path.as_ref().ok_or("no storage path")?;
     if !src.exists() {
         return Err("vault file not found".into());
@@ -777,51 +812,6 @@ fn create_rotated_backup(
         }
     }
     Ok(dst.to_string_lossy().to_string())
-}
-
-#[tauri::command]
-fn toggle_content_protection(enabled: bool, window: WebviewWindow) -> Result<(), String> {
-    window
-        .set_content_protected(enabled)
-        .map_err(|e| e.to_string())
-}
-
-#[derive(Debug, Clone, Serialize)]
-pub struct PlatformCapabilities {
-    pub os: String,
-    pub biometric_provider: String,
-    pub yubikey_hmac_ready: bool,
-    pub system_tray_ready: bool,
-    pub global_shortcut_ready: bool,
-    pub auto_type_ready: bool,
-}
-
-#[tauri::command]
-fn platform_capabilities() -> PlatformCapabilities {
-    let os = std::env::consts::OS.to_string();
-    let biometric_provider = match std::env::consts::OS {
-        "macos" => "Touch ID (LocalAuthentication)",
-        "windows" => "Windows Hello",
-        "linux" => "Polkit / fprintd",
-        _ => "none",
-    }
-    .to_string();
-    PlatformCapabilities {
-        os,
-        biometric_provider,
-        yubikey_hmac_ready: true,
-        system_tray_ready: true,
-        global_shortcut_ready: true,
-        auto_type_ready: true,
-    }
-}
-
-#[tauri::command]
-fn open_devtools(window: WebviewWindow) {
-    #[cfg(debug_assertions)]
-    window.open_devtools();
-    #[cfg(not(debug_assertions))]
-    let _ = window;
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -854,18 +844,21 @@ pub fn run() {
             migrate_legacy_storage,
             restore_item,
             empty_trash,
-            generate_password_cmd,
-            generate_passphrase_cmd,
-            compute_totp_cmd,
+            tools::generate_password_cmd,
+            tools::generate_passphrase_cmd,
+            tools::compute_totp_cmd,
             audit_vault,
             export_encrypted_vault,
             import_csv_cmd,
+            import_encrypted_backup_cmd,
+            import_external_vault_cmd,
             export_csv_cmd,
             vault_health_score_cmd,
             create_rotated_backup,
-            toggle_content_protection,
-            platform_capabilities,
-            open_devtools
+            tools::toggle_content_protection,
+            tools::platform_capabilities,
+            mobile_bridge::mobile_security_config,
+            tools::open_devtools
         ])
         .run(tauri::generate_context!())
         .expect("error while running Pangolin desktop");
@@ -884,7 +877,7 @@ mod tests {
         fs::write(&path, original).unwrap();
 
         let state = DesktopVaultState::default();
-        let mut vault = state.inner.lock().unwrap();
+        let mut vault = state.inner.lock().unwrap_or_else(|e| e.into_inner());
         vault.storage_error = vault.load_from_disk(path.clone()).err();
         assert!(vault.check_storage().unwrap_err().contains("could not be decoded"));
 
@@ -905,7 +898,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("vault.pangolin.json");
         let state = DesktopVaultState::open(Ok(path.clone()));
-        let mut vault = state.inner.lock().unwrap();
+        let mut vault = state.inner.lock().unwrap_or_else(|e| e.into_inner());
         let key = VaultKey::generate();
         let salt = generate_salt();
         let kdf = KdfParams::test_fast();

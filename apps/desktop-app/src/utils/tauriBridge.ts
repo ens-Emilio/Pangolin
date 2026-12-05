@@ -25,6 +25,7 @@ interface RustVaultItem {
     | { type: 'card' | 'totp_seed'; data: unknown };
   tags: string[];
   custom_fields?: string | null;
+  password_history?: Array<{ pw: string; at: string }>;
   updated_at: string;
 }
 
@@ -43,6 +44,7 @@ function mapRustItemToUi(item: RustVaultItem): VaultItem {
     totpSecret: login?.totp_secret ?? undefined,
     customFields: item.custom_fields ?? undefined,
     secureNote: item.payload?.type === 'secure_note' ? item.payload.data.content : undefined,
+    passwordHistory: item.password_history ?? [],
     tags: item.tags ?? [],
     updatedAt: item.updated_at?.slice(0, 10) ?? new Date().toISOString().slice(0, 10),
   };
@@ -245,6 +247,22 @@ export async function exportEncryptedVaultJson(): Promise<string> {
 export async function importCsvVault(csv: string): Promise<number> {
   if (!isTauriRuntime()) throw new Error('Cofre nativo indisponível');
   return invoke<number>('import_csv_cmd', { csv });
+}
+
+export async function importEncryptedBackup(
+  bundleJson: string,
+  backupPassword: string,
+): Promise<number> {
+  if (!isTauriRuntime()) throw new Error('Cofre nativo indisponível');
+  return invoke<number>('import_encrypted_backup_cmd', { bundleJson, backupPassword });
+}
+
+export async function importExternalVault(
+  format: 'bitwarden' | 'keepass' | '1password',
+  content: string,
+): Promise<number> {
+  if (!isTauriRuntime()) throw new Error('Cofre nativo indisponível');
+  return invoke<number>('import_external_vault_cmd', { format, content });
 }
 
 export async function exportCsvVault(): Promise<string> {

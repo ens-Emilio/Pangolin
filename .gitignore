@@ -10,9 +10,10 @@ apps/browser-extension/pkg/
 apps/browser-extension/.generated/
 apps/desktop-app/ui/dist/
 
-# Tauri
+# Tauri & Mobile
 apps/desktop-app/src-tauri/target/
 apps/desktop-app/src-tauri/gen/schemas/
+dist-android/
 
 # Databases & Local State
 *.db

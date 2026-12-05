@@ -59,7 +59,7 @@ import { LOCALE_LABELS, TRANSLATIONS, type Locale } from './i18n/translations';
 import { EntropyMeter } from './components/EntropyMeter';
 import { PangolinLogo } from './components/PangolinLogo';
 
-const APP_VERSION = 'v0.1.38';
+const APP_VERSION = 'v0.1.39';
 const AUTO_LOCK_MS = 5 * 60 * 1000;
 
 type PanelMode = 'none' | 'generator' | 'audit' | 'export' | 'themes';
@@ -1510,6 +1510,38 @@ export function App() {
                     {formFeedback}
                   </p>
                 )}
+
+                {editingId && (() => {
+                  const currentEditItem = items.find((it) => it.id === editingId);
+                  const history = currentEditItem?.passwordHistory ?? [];
+                  if (history.length === 0) return null;
+                  return (
+                    <div className="pangolin-glass-well flex flex-col gap-1.5 rounded-[8px] p-2.5 text-[0.8rem]">
+                      <div className="font-semibold text-[var(--muted)]">
+                        Histórico de Senhas ({history.length})
+                      </div>
+                      <div className="flex max-h-[110px] flex-col gap-1 overflow-y-auto">
+                        {history.map((entry, idx) => (
+                          <div key={`${entry.at}-${idx}`} className="flex items-center justify-between gap-2">
+                            <span className="font-pangolin-mono truncate text-[var(--text)]">
+                              [{entry.at.slice(0, 10)}] ••••••••
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setItemPass(entry.pw);
+                                setShowFormPass(true);
+                              }}
+                              className="pangolin-btn pangolin-btn-secondary pangolin-btn-sm"
+                            >
+                              Restaurar
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 <div className="flex items-center gap-2 pt-1">
                   <button type="submit" className="pangolin-btn pangolin-btn-primary flex-1">

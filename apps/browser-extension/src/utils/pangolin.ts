@@ -27,8 +27,11 @@ export function generatePassword(opts: GeneratorOptions): string {
   if (sets.length === 0) return '';
   let pool = sets.join('');
   if (opts.excludeAmbiguous) pool = pool.replace(/[0O1lI]/g, '');
+  if (!pool.length) return '';
+  const randomValues = new Uint32Array(opts.length);
+  crypto.getRandomValues(randomValues);
   let pw = '';
-  for (let i = 0; i < opts.length; i++) pw += pool[Math.floor(Math.random() * pool.length)];
+  for (let i = 0; i < opts.length; i++) pw += pool[randomValues[i] % pool.length];
   return pw;
 }
 

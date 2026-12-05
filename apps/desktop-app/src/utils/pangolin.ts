@@ -17,6 +17,7 @@ export interface VaultItem {
   totpSecret?: string;
   customFields?: string;
   secureNote?: string;
+  passwordHistory?: Array<{ pw: string; at: string }>;
   tags: string[];
   updatedAt: string;
 }

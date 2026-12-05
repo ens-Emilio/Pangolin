@@ -1,5 +1,5 @@
-import { execFileSync } from 'node:child_process';
-import { copyFileSync, mkdirSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { copyFileSync, existsSync, mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'vite';
@@ -16,15 +16,25 @@ for (const browser of browsers) {
   if (!available.includes(browser)) throw new Error(`Unknown browser: ${browser}`);
 }
 
-execFileSync('cargo', ['build', '--locked', '--release', '-p', 'vault-wasm', '--target', 'wasm32-unknown-unknown'], {
-  cwd: root,
-  stdio: 'inherit',
-});
-mkdirSync(generated, { recursive: true });
-execFileSync(process.env.WASM_BINDGEN ?? 'wasm-bindgen', [
-  '--target', 'web', '--out-dir', generated,
-  resolve(target, 'wasm32-unknown-unknown/release/vault_wasm.wasm'),
-], { cwd: app, stdio: 'inherit' });
+const wasmBindgen = process.env.WASM_BINDGEN ?? 'wasm-bindgen';
+const hasWasmBindgen = spawnSync(wasmBindgen, ['--version'], { stdio: 'ignore' }).status === 0;
+const prebuiltWasm = existsSync(resolve(generated, 'vault_wasm_bg.wasm')) && existsSync(resolve(generated, 'vault_wasm.js'));
+
+if (hasWasmBindgen) {
+  execFileSync('cargo', ['build', '--locked', '--release', '-p', 'vault-wasm', '--target', 'wasm32-unknown-unknown'], {
+    cwd: root,
+    stdio: 'inherit',
+  });
+  mkdirSync(generated, { recursive: true });
+  execFileSync(wasmBindgen, [
+    '--target', 'web', '--out-dir', generated,
+    resolve(target, 'wasm32-unknown-unknown/release/vault_wasm.wasm'),
+  ], { cwd: app, stdio: 'inherit' });
+} else if (prebuiltWasm) {
+  console.warn('wasm-bindgen not found in PATH; reusing existing .generated/wasm artifacts.');
+} else {
+  throw new Error('wasm-bindgen not found in PATH and no prebuilt .generated/wasm artifacts exist');
+}
 
 execFileSync(process.execPath, [resolve(app, 'node_modules/typescript/bin/tsc'), '--noEmit'], {
   cwd: app,

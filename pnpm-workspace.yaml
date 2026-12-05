@@ -1,0 +1,6 @@
+packages:
+  - 'apps/desktop-app'
+  - 'apps/browser-extension'
+
+allowBuilds:
+  esbuild: true

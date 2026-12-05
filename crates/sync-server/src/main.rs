@@ -12,7 +12,9 @@ use tracing_subscriber::EnvFilter;
 #[tokio::main]
 async fn main() {
     tracing_subscriber::fmt()
-        .with_env_filter(EnvFilter::from_default_env().add_directive("info".parse().unwrap()))
+        .with_env_filter(
+            EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")),
+        )
         .init();
 
     let db_path = std::env::var("PANGOLIN_DB_PATH").unwrap_or_else(|_| "pangolin-sync.db".into());
@@ -61,6 +63,10 @@ async fn main() {
 
     let app = build_router(state);
     tracing::info!("Pangolin sync-server listening on {}", bind_addr);
-    let listener = tokio::net::TcpListener::bind(bind_addr).await.unwrap();
-    axum::serve(listener, app).await.unwrap();
+    let listener = tokio::net::TcpListener::bind(bind_addr)
+        .await
+        .expect("failed to bind TCP listener");
+    axum::serve(listener, app)
+        .await
+        .expect("sync-server exited with error");
 }

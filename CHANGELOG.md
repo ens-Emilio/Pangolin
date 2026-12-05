@@ -3,6 +3,20 @@
 Todas as mudanças notáveis neste projeto serão documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [0.1.39] - 2026-12-05
+
+### Adicionado
+- **CLI TUI Interativa & Gestão Completa do Cofre** (`crates/pangolin-cli/src/tui.rs`, `vault.rs`, `cli.rs`, `helpers.rs`, `docs/USAGE.md`).
+- **Injeção de segredos em memória no `pangolin run`** resolvendo `pangolin://<item>/<field>` em variáveis de ambiente e `--env-file` (#121, #122).
+- **Histórico de Senhas end-to-end**: `pangolin item history <query> --restore <n>` no CLI + visualização e restauração em 1 clique no Desktop (#125, #151).
+- **Restauração/Merge de Backup Criptografado (`VaultExportBundle`)** no `vault-core`, CLI (`pangolin import encrypted`) e Desktop (#131).
+- **Importadores dedicados de migração** (Bitwarden JSON, KeePass CSV, 1Password CSV, Browser CSV, Apple Passwords, Dashlane/LastPass) no `vault-core`, CLI e Desktop (#132–#140).
+- **Novos comandos CLI DevOps**: `pangolin doctor`, `pangolin diff`, `pangolin service-token`, `pangolin ssh-agent`, `pangolin gpg-agent` e `pangolin export eso` (#123–#130).
+- **Extensão de Navegador**: `nativeBridge.ts`, `syncClient.ts`, empacotamento `scripts/package.mjs`, `STORE.md` e módulo `smartAutofill.ts` (#141–#150, #194).
+- **Núcleo v2 (`vault-core` & `sync-server`)**: `crypto_v2.rs` (Shamir, Duress, Auto-wipe, rotação de `VaultKey`, backup assinado, Merkle Tree, Envelope PQ), `passkeys.rs`, `mobile_bridge.rs`, `enterprise.rs` e `.well-known/security.txt`.
+- **Qualidade, Testes & CI**: monorepo `pnpm-workspace.yaml`, **20 testes Vitest** (`desktop-app` + `browser-extension`), `cargo clippy`, `rustsec/audit-check` e **0 `.unwrap()`** em código Rust de produção.
+- **Documentação**: `docs/ROADMAP_200.md` e `docs/SECURITY_AUDIT.md` atualizados.
+
 ## [0.1.38] - 2026-11-30
 
 ### Segurança

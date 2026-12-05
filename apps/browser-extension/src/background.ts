@@ -1,8 +1,30 @@
 import init, { WasmVault, wasm_compute_totp } from '../.generated/wasm/vault_wasm';
 import wasmUrl from '../.generated/wasm/vault_wasm_bg.wasm?url';
-import { POPUP_PATH, type LoginSuggestion, type VaultRequest, type VaultResponse } from './vaultMessages';
+import {
+  nativeGetCredentials,
+  nativeListForOrigin,
+  nativeLock,
+  nativeStatus,
+  nativeUnlock,
+} from './nativeBridge';
+import {
+  mergeSyncedItems,
+  normalizeServerUrl,
+  pullEncryptedUpdates,
+  toSyncStatus,
+  type StoredSyncConfig,
+} from './syncClient';
+import {
+  POPUP_PATH,
+  type LoginSuggestion,
+  type VaultMode,
+  type VaultRequest,
+  type VaultResponse,
+} from './vaultMessages';
 
 const STORAGE_KEY = 'vault_state';
+const SYNC_CONFIG_KEY = 'sync_config';
+const MODE_KEY = 'vault_mode';
 const AUTO_LOCK_MS = 5 * 60 * 1000;
 
 interface StoredVault {
@@ -39,6 +61,17 @@ function touch(active: NonNullable<typeof session>) {
 function currentSession() {
   if (session && Date.now() - session.touchedAt >= AUTO_LOCK_MS) lock();
   return session;
+}
+
+async function getMode(): Promise<VaultMode> {
+  const stored = await chrome.storage.local.get(MODE_KEY);
+  return stored[MODE_KEY] === 'daemon' ? 'daemon' : 'local';
+}
+
+async function getSyncConfig(): Promise<StoredSyncConfig | undefined> {
+  const stored = await chrome.storage.local.get(SYNC_CONFIG_KEY);
+  const cfg = stored[SYNC_CONFIG_KEY] as StoredSyncConfig | undefined;
+  return cfg?.serverUrl && cfg?.authToken ? cfg : undefined;
 }
 
 function parseVault(value: unknown): StoredVault {
@@ -116,24 +149,98 @@ function fillLogin(origin: string, login: Login): boolean {
   return true;
 }
 
-function listForOrigin(session: NonNullable<ReturnType<typeof currentSession>>, origin: string): LoginSuggestion[] {
-  const items = JSON.parse(session.vault.list_metadata_for_origin(JSON.stringify(session.file.items), origin)) as Array<
+function listForOrigin(active: NonNullable<ReturnType<typeof currentSession>>, origin: string): LoginSuggestion[] {
+  const items = JSON.parse(active.vault.list_metadata_for_origin(JSON.stringify(active.file.items), origin)) as Array<
     { id: string; title: string; kind: string; has_totp: boolean }
   >;
   return items.filter((item) => item.kind === 'login').map(({ id, title, has_totp }) => ({ id, title, hasTotp: has_totp }));
 }
 
 async function handle(message: VaultRequest): Promise<VaultResponse> {
+  const mode = await getMode();
+
   switch (message.type) {
-    case 'STATUS': {
+    case 'GET_SETTINGS': {
+      const sync = toSyncStatus(await getSyncConfig());
+      return { mode, sync };
+    }
+    case 'SET_MODE': {
+      if (message.mode === 'daemon') {
+        lock();
+        await nativeStatus();
+      }
+      await chrome.storage.local.set({ [MODE_KEY]: message.mode });
+      const sync = toSyncStatus(await getSyncConfig());
+      return { mode: message.mode, sync };
+    }
+    case 'SAVE_SYNC_CONFIG': {
+      const serverUrl = normalizeServerUrl(message.serverUrl);
+      const existing = await getSyncConfig();
+      const authToken = message.authToken?.trim() || existing?.authToken || '';
+      if (!authToken) throw new Error('Informe o token JWT do servidor de sincronização');
+      const resetCursor = existing?.serverUrl !== serverUrl;
+      const next: StoredSyncConfig = {
+        serverUrl,
+        authToken,
+        cursor: resetCursor ? 0 : (existing?.cursor ?? 0),
+        lastSyncedAt: resetCursor ? undefined : existing?.lastSyncedAt,
+      };
+      await chrome.storage.local.set({ [SYNC_CONFIG_KEY]: next });
+      return { sync: toSyncStatus(next) };
+    }
+    case 'CLEAR_SYNC_CONFIG': {
+      await chrome.storage.local.remove(SYNC_CONFIG_KEY);
+      return { sync: toSyncStatus(undefined) };
+    }
+    case 'SYNC_NOW': {
+      const config = await getSyncConfig();
+      if (!config) throw new Error('Configure o servidor de sincronização primeiro');
       const stored = await chrome.storage.local.get(STORAGE_KEY);
-      return { initialized: stored[STORAGE_KEY] !== undefined, unlocked: Boolean(currentSession()) };
+      if (stored[STORAGE_KEY] === undefined) {
+        throw new Error('Importe seu arquivo de cofre (.json) antes de sincronizar');
+      }
+      const file = parseVault(stored[STORAGE_KEY]);
+      const { items: updates, nextCursor } = await pullEncryptedUpdates(config);
+      const { items: merged, changed } = mergeSyncedItems(file.items, updates);
+      const updatedFile: StoredVault = { ...file, items: merged };
+      await chrome.storage.local.set({ [STORAGE_KEY]: updatedFile });
+      if (session) {
+        session.file = updatedFile;
+        touch(session);
+      }
+      const nextConfig: StoredSyncConfig = {
+        ...config,
+        cursor: nextCursor,
+        lastSyncedAt: new Date().toISOString(),
+      };
+      await chrome.storage.local.set({ [SYNC_CONFIG_KEY]: nextConfig });
+      return { sync: toSyncStatus(nextConfig), syncedCount: changed };
+    }
+    case 'STATUS': {
+      const sync = toSyncStatus(await getSyncConfig());
+      if (mode === 'daemon') {
+        const status = await nativeStatus();
+        return { initialized: true, unlocked: status.unlocked, mode, sync };
+      }
+      const stored = await chrome.storage.local.get(STORAGE_KEY);
+      return { initialized: stored[STORAGE_KEY] !== undefined, unlocked: Boolean(currentSession()), mode, sync };
+    }
+    case 'RESET_VAULT': {
+      lock();
+      await chrome.storage.local.remove([STORAGE_KEY, SYNC_CONFIG_KEY]);
+      return { initialized: false, unlocked: false, mode, sync: toSyncStatus(undefined) };
     }
     case 'IMPORT':
     case 'UNLOCK': {
+      if (mode === 'daemon' && message.type === 'UNLOCK') {
+        await nativeUnlock(message.password);
+        return { initialized: true, unlocked: true, mode };
+      }
       const stored = await chrome.storage.local.get(STORAGE_KEY);
       const importing = message.type === 'IMPORT';
-      if (importing && stored[STORAGE_KEY] !== undefined) throw new Error('Já existe um cofre nesta extensão');
+      if (importing && !message.replace && stored[STORAGE_KEY] !== undefined) {
+        throw new Error('Já existe um cofre nesta extensão');
+      }
       const file = parseVault(importing ? JSON.parse(message.json) : stored[STORAGE_KEY]);
       const vault = await openVault(file, message.password);
       try {
@@ -145,20 +252,44 @@ async function handle(message: VaultRequest): Promise<VaultResponse> {
       lock();
       session = { vault, file, touchedAt: Date.now() };
       touch(session);
-      return { initialized: true, unlocked: true };
+      return { initialized: true, unlocked: true, mode };
     }
-    case 'LOCK':
+    case 'LOCK': {
+      if (mode === 'daemon') {
+        await nativeLock();
+        return { initialized: true, unlocked: false, mode };
+      }
       lock();
-      return { initialized: true, unlocked: false };
+      return { initialized: true, unlocked: false, mode };
+    }
     case 'LIST_FOR_TAB':
     case 'TOTP':
     case 'FILL': {
       const tab = await activeTab();
-      const unlocked = currentSession();
-      if (!unlocked) throw new Error('O cofre está bloqueado');
       if (message.type !== 'LIST_FOR_TAB' && (tab.tabId !== message.tabId || tab.origin !== message.origin)) {
         throw new Error('A página mudou. Abra o popup novamente');
       }
+
+      if (mode === 'daemon') {
+        if (message.type === 'LIST_FOR_TAB') {
+          const items = await nativeListForOrigin(tab.origin);
+          return { suggestions: { ...tab, items } };
+        }
+        if (message.type === 'TOTP') {
+          throw new Error('Cópia de TOTP via daemon ainda não está disponível; use o modo local');
+        }
+        const creds = await nativeGetCredentials(message.itemId, tab.origin);
+        const results = await chrome.scripting.executeScript({
+          target: { tabId: tab.tabId },
+          func: fillLogin,
+          args: [tab.origin, creds],
+        });
+        if (!results[0]?.result) throw new Error('Nenhum formulário compatível nesta página');
+        return {};
+      }
+
+      const unlocked = currentSession();
+      if (!unlocked) throw new Error('O cofre está bloqueado');
       const items = listForOrigin(unlocked, tab.origin);
       touch(unlocked);
       if (message.type === 'LIST_FOR_TAB') return { suggestions: { ...tab, items } };

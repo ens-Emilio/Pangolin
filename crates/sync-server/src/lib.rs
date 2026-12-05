@@ -1,6 +1,7 @@
 pub mod auth;
 mod opaque_auth;
 pub mod db;
+pub mod enterprise;
 pub mod teams;
 
 use std::collections::HashMap;
@@ -32,7 +33,7 @@ pub struct RateLimiter {
 
 impl RateLimiter {
     pub fn check(&self, key: &str, max_per_minute: usize) -> bool {
-        let mut map = self.hits.lock().unwrap();
+        let mut map = self.hits.lock().unwrap_or_else(|e| e.into_inner());
         let now = Instant::now();
         let window = Duration::from_secs(60);
         map.retain(|_, entry| {

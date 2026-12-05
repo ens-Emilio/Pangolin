@@ -3,10 +3,13 @@ pub mod alias;
 pub mod auth;
 pub mod audit;
 pub mod crypto;
+pub mod crypto_v2;
 pub mod error;
 pub mod generator;
+pub mod importers;
 pub mod kdbx;
 pub mod models;
+pub mod passkeys;
 pub mod sync_providers;
 pub mod totp;
 
