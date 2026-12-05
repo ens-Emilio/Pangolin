@@ -314,6 +314,21 @@ async function handle(message: VaultRequest): Promise<VaultResponse> {
   }
 }
 
+import { CONTEXT_MENU_ACTIONS } from './autofill/smartAutofill';
+
+chrome.runtime.onInstalled?.addListener(() => {
+  if (!chrome.contextMenus) return;
+  chrome.contextMenus.removeAll(() => {
+    for (const item of CONTEXT_MENU_ACTIONS) {
+      chrome.contextMenus.create({
+        id: item.id,
+        title: item.title,
+        contexts: ['editable'],
+      });
+    }
+  });
+});
+
 chrome.runtime.onMessage.addListener((message: VaultRequest, sender, respond) => {
   if (sender.id !== chrome.runtime.id || sender.url !== chrome.runtime.getURL(POPUP_PATH)) return false;
   const result = operations.then(() => handle(message));

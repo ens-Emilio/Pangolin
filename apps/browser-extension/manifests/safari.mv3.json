@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Pangolin — Zero-Knowledge Password Manager",
-  "version": "0.1.39",
+  "version": "0.1.40",
   "description": "Zero-Knowledge password manager with strict domain verification against phishing.",
   "icons": {
     "16": "icons/icon-16.png",

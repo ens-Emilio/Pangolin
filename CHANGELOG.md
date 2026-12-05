@@ -3,6 +3,13 @@
 Todas as mudanças notáveis neste projeto serão documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [0.1.40] - 2026-12-05
+
+### Adicionado
+- **Extensão de Navegador Pro end-to-end (`v0.1.40`)**:
+  - `content.ts` integrado com `smartAutofill.ts`: varredura recursiva de Shadow DOM, autofill de campos TOTP (`one-time-code`), bloqueio em formulários HTTP inseguros, detector de homógrafos IDN/Punycode e atalho global `Ctrl+Shift+L` / `Cmd+Shift+L`.
+  - `background.ts` registra ações de menu de contexto (`CONTEXT_MENU_ACTIONS`) para preenchimento rápido em campos editáveis.
+
 ## [0.1.39] - 2026-12-05
 
 ### Adicionado

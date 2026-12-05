@@ -163,6 +163,14 @@ document.addEventListener(
   true
 );
 
+import {
+  detectIdnHomographRisk,
+  isAutofillShortcut,
+  isInsecureHttpForm,
+  isTotpInput,
+  queryAllInputsDeep,
+} from './autofill/smartAutofill';
+
 // Feature #59: Autofill Credit/Debit Card fields on checkout forms
 export function autofillCardFields(card: {
   name: string;
@@ -170,7 +178,7 @@ export function autofillCardFields(card: {
   exp: string;
   cvv: string;
 }): boolean {
-  if (isCrossOriginIframe()) return false;
+  if (isCrossOriginIframe() || isInsecureHttpForm(window.location.href)) return false;
   let filled = false;
   const setVal = (selector: string, value: string) => {
     const el = document.querySelector<HTMLInputElement>(selector);
@@ -186,3 +194,28 @@ export function autofillCardFields(card: {
   setVal('input[autocomplete="cc-csc"]', card.cvv);
   return filled;
 }
+
+// Pillar 5 (#143, #146, #147, #149, #194): TOTP Shadow DOM autofill, IDN/HTTP guard & Ctrl+Shift+L shortcut
+export function autofillTotpField(code: string): boolean {
+  if (isCrossOriginIframe() || isInsecureHttpForm(window.location.href)) return false;
+  const inputs = queryAllInputsDeep(document);
+  const totpEl = inputs.find((el) =>
+    isTotpInput({ autocomplete: el.autocomplete, name: el.name, id: el.id }),
+  );
+  if (!totpEl) return false;
+  totpEl.value = code.replace(/\s+/g, '');
+  totpEl.dispatchEvent(new Event('input', { bubbles: true }));
+  return true;
+}
+
+window.addEventListener('keydown', (e) => {
+  if (!isAutofillShortcut(e)) return;
+  if (isInsecureHttpForm(window.location.href)) return;
+  const idn = detectIdnHomographRisk(window.location.href);
+  if (idn.suspicious) {
+    console.warn('[Pangolin]', idn.reason);
+    return;
+  }
+  e.preventDefault();
+  chrome.runtime?.sendMessage?.({ type: 'SHORTCUT_AUTOFILL_REQUEST', origin: window.location.origin });
+});
