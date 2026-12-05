@@ -3,6 +3,13 @@
 Todas as mudanças notáveis neste projeto serão documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [0.1.41] - 2026-12-05
+
+### Adicionado
+- **Desktop Pro UX end-to-end (`v0.1.41`)**:
+  - Busca avançada com operadores (`is:weak`, `is:reused`, `has:totp`, `tag:<nome>`, `older:90d`) integrada diretamente na barra de busca principal do [App.tsx](apps/desktop-app/src/App.tsx) (#154).
+  - Download de **Emergency Kit** imprimível em HTML diretamente no painel de exportação (#159).
+
 ## [0.1.40] - 2026-12-05
 
 ### Adicionado

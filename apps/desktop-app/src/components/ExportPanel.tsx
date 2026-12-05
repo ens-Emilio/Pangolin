@@ -1,5 +1,6 @@
 import { Check, Copy, Download } from 'lucide-react';
 import type { VaultItem } from '../utils/pangolin';
+import { generateEmergencyKitHtml } from '../utils/vaultPro';
 import {
   exportCsvVault,
   importCsvVault,
@@ -199,6 +200,22 @@ export function ExportPanel({
             }}
           />
         </label>
+        <button
+          type="button"
+          onClick={() => {
+            const html = generateEmergencyKitHtml('local-vault', 'Use sua Recovery Key 256-bit gerada na criação do cofre');
+            const blob = new Blob([html], { type: 'text/html' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'pangolin-emergency-kit.html';
+            a.click();
+            URL.revokeObjectURL(url);
+          }}
+          className="pangolin-btn pangolin-btn-secondary pangolin-btn-sm"
+        >
+          Emergency Kit (.html)
+        </button>
         {csvImportMsg && (
           <span role="status" className="text-[0.8rem]">{csvImportMsg}</span>
         )}

@@ -58,8 +58,9 @@ import {
 import { LOCALE_LABELS, TRANSLATIONS, type Locale } from './i18n/translations';
 import { EntropyMeter } from './components/EntropyMeter';
 import { PangolinLogo } from './components/PangolinLogo';
+import { filterByAdvancedQuery } from './utils/vaultPro';
 
-const APP_VERSION = 'v0.1.40';
+const APP_VERSION = 'v0.1.41';
 const AUTO_LOCK_MS = 5 * 60 * 1000;
 
 type PanelMode = 'none' | 'generator' | 'audit' | 'export' | 'themes';
@@ -578,21 +579,16 @@ export function App() {
   };
 
   const filteredItems = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    const list = items.filter((item) => {
+    const q = searchQuery.trim();
+    const preFiltered = items.filter((item) => {
       if (onlyFavorites && !favoriteIds[item.id]) return false;
       if (folderFilter !== 'all' && (foldersMap[item.id] || '') !== folderFilter) return false;
       if (kindFilter !== 'all' && (kindsMap[item.id] || 'login') !== kindFilter) return false;
       if (statusFilter === 'weak' && calculateEntropyBits(item.password) >= 50) return false;
       if (statusFilter === 'no-totp' && !!item.totpSecret) return false;
-      if (!q) return true;
-      return (
-        fuzzyMatch(q, item.title) ||
-        fuzzyMatch(q, item.username) ||
-        fuzzyMatch(q, item.domain) ||
-        item.tags.some((tag) => fuzzyMatch(q, tag))
-      );
+      return true;
     });
+    const list = q ? filterByAdvancedQuery(preFiltered, q) : preFiltered;
     return [...list].sort((a, b) => Number(!!favoriteIds[b.id]) - Number(!!favoriteIds[a.id]));
   }, [items, searchQuery, onlyFavorites, favoriteIds, statusFilter, folderFilter, foldersMap, kindFilter, kindsMap]);
 
