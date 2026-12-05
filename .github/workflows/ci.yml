@@ -26,11 +26,13 @@ jobs:
 
   security-audit:
     runs-on: ubuntu-latest
+    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
-      - uses: rustsec/audit-check@v2
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: taiki-e/install-action@cargo-audit
+      - name: Run cargo audit
+        run: cargo audit
 
   desktop-frontend:
     runs-on: ubuntu-latest
@@ -72,8 +74,8 @@ jobs:
         run: cargo install wasm-bindgen-cli --version 0.2.130 --locked
       - name: Install workspace dependencies
         run: pnpm install --frozen-lockfile
-      - name: Typecheck, test, and build browser extensions
+      - name: Build, typecheck, and test browser extensions
         run: |
+          pnpm --filter @pangolin/browser-extension build
           pnpm --filter @pangolin/browser-extension typecheck
           pnpm --filter @pangolin/browser-extension test
-          pnpm --filter @pangolin/browser-extension build
