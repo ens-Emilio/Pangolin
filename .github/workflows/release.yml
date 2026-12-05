@@ -77,7 +77,13 @@ jobs:
             echo "$GPG_PRIVATE_KEY" | gpg --batch --import
             echo "$GPG_PASSPHRASE" | gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 --armor --detach-sign SHA256SUMS.txt
           fi
-      - name: Attach checksums and signatures
-        run: gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --clobber release-assets/SHA256SUMS.txt*
+      - name: Generate CycloneDX SBOM
+        uses: anchore/sbom-action@v0
+        with:
+          format: cyclonedx-json
+          output-file: release-assets/pangolin-sbom.cdx.json
+          upload-artifact: false
+      - name: Attach checksums, SBOM, and signatures
+        run: gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --clobber release-assets/SHA256SUMS.txt* release-assets/pangolin-sbom.cdx.json
       - name: Publish signed release
         run: gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false

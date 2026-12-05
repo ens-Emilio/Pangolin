@@ -60,7 +60,7 @@ import { EntropyMeter } from './components/EntropyMeter';
 import { PangolinLogo } from './components/PangolinLogo';
 import { filterByAdvancedQuery } from './utils/vaultPro';
 
-const APP_VERSION = 'v0.1.42';
+const APP_VERSION = 'v0.1.43';
 const AUTO_LOCK_MS = 5 * 60 * 1000;
 
 type PanelMode = 'none' | 'generator' | 'audit' | 'export' | 'themes';

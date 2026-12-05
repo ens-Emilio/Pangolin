@@ -3,6 +3,12 @@
 Todas as mudanças notáveis neste projeto serão documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [0.1.43] - 2026-12-05
+
+### Adicionado
+- **Supply-Chain Hardening & SBOM (`v0.1.43`)**:
+  - Geração automática de **SBOM CycloneDX** (`pangolin-sbom.cdx.json`) anexada a cada release em `.github/workflows/release.yml` (#199).
+
 ## [0.1.42] - 2026-12-05
 
 ### Adicionado
