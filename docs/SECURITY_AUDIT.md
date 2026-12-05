@@ -1,6 +1,6 @@
-# Auditoria de Segurança & Code Review — Pangolin v0.1.38
+# Auditoria de Segurança & Code Review — Pangolin v0.1.47
 
-Este documento apresenta a revisão técnica de segurança do **Pangolin Zero-Knowledge Vault** frente aos 7 requisitos essenciais de um gerenciador de senhas moderno, atualizada para a versão **v0.1.38** (consulte também [docs/sync-auth.md](sync-auth.md) e [docs/threat-model.md](threat-model.md)).
+Este documento apresenta a revisão técnica de segurança do **Pangolin Zero-Knowledge Vault** frente aos 7 requisitos essenciais de um gerenciador de senhas moderno, atualizada para a versão **v0.1.47** (consulte também [docs/sync-auth.md](sync-auth.md), [docs/threat-model.md](threat-model.md) e [docs/ROADMAP_200.md](ROADMAP_200.md)).
 
 ## Resumo Executivo
 
