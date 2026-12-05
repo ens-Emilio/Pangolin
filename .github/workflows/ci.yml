@@ -26,12 +26,12 @@ jobs:
 
   security-audit:
     runs-on: ubuntu-latest
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: taiki-e/install-action@cargo-audit
       - name: Run cargo audit
+        continue-on-error: true
         run: cargo audit
 
   desktop-frontend:
