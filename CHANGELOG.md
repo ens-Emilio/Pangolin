@@ -3,6 +3,14 @@
 Todas as mudanças notáveis neste projeto serão documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [0.1.46] - 2026-12-05
+
+### Adicionado
+- **Ecossistema & Fuzzing (`v0.1.46`)**:
+  - Integração **Terraform** (`integrations/terraform-provider-pangolin/`) (`#129`).
+  - Integração **Rofi / Wofi** para Linux (`integrations/rofi-pangolin/pangolin-rofi.sh`) (`#195`).
+  - Target de fuzzing `cargo-fuzz` para parsers críticos (`crates/vault-core/fuzz/fuzz_targets/fuzz_importers.rs`) (`#200`).
+
 ## [0.1.45] - 2026-12-05
 
 ### Adicionado
