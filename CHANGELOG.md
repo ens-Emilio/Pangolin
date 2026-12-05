@@ -3,6 +3,13 @@
 Todas as mudanças notáveis neste projeto serão documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [0.1.45] - 2026-12-05
+
+### Adicionado
+- **Android & Linux Native OS (`v0.1.45`)**:
+  - `BiometricHelper.kt` com `BiometricPrompt` nativo para Android (`#161`).
+  - `native_os.rs` no Desktop Tauri com comandos nativos `native_biometric_prompt` (`fprintd-verify`), `native_yubikey_challenge` (`ykchalresp`) e `native_autotype_text` (`xdotool`/`ydotool`) (`#114`, `#118`, `#157`).
+
 ## [0.1.44] - 2026-12-05
 
 ### Adicionado

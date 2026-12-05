@@ -23,6 +23,7 @@ use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 #[cfg(target_os = "android")]
 mod android;
 mod mobile_bridge;
+mod native_os;
 mod tools;
 pub use tools::PlatformCapabilities;
 
@@ -860,6 +861,9 @@ pub fn run() {
             mobile_bridge::mobile_security_config,
             tools::shamir_split_cmd,
             tools::shamir_combine_cmd,
+            native_os::native_biometric_prompt,
+            native_os::native_yubikey_challenge,
+            native_os::native_autotype_text,
             tools::open_devtools
         ])
         .run(tauri::generate_context!())
