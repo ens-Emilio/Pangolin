@@ -145,6 +145,32 @@ fn run_cli(cli: Cli) -> Result<(), String> {
                     }
                     Ok(())
                 }
+                VaultAction::Merkle => {
+                    let bundle = store.export_encrypted()?;
+                    let root = vault_core::crypto_v2::compute_vault_merkle_root(&bundle.items);
+                    if cli.json {
+                        println!("{}", json!({ "merkle_root": root, "items": bundle.items.len() }));
+                    } else {
+                        println!("{root}");
+                    }
+                    Ok(())
+                }
+                VaultAction::Benchmark { target_ms } => {
+                    let res = vault_core::crypto_v2::benchmark_argon2id(target_ms as u128)
+                        .map_err(|e| e.to_string())?;
+                    if cli.json {
+                        println!("{}", serde_json::to_string_pretty(&res).map_err(|e| e.to_string())?);
+                    } else {
+                        println!(
+                            "Argon2id calibrated: memory={} KiB, iterations={}, parallelism={} ({} ms)",
+                            res.params.memory_kib,
+                            res.params.iterations,
+                            res.params.parallelism,
+                            res.elapsed_ms
+                        );
+                    }
+                    Ok(())
+                }
             }
         }
         Commands::Item { action } => {

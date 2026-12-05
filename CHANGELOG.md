@@ -3,6 +3,15 @@
 Todas as mudanças notáveis neste projeto serão documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [0.1.42] - 2026-12-05
+
+### Adicionado
+- **Sync Server Observability end-to-end (`v0.1.42`)**:
+  - Endpoints `/healthz` (JSON com status e versão) e `/metrics` (formato Prometheus) no `sync-server` (#176).
+- **CLI Criptografia v2 end-to-end**:
+  - `pangolin vault merkle` para calcular a raiz Merkle SHA-256 de integridade do cofre (#108).
+  - `pangolin vault benchmark --target-ms <ms>` para calibração adaptativa do Argon2id na máquina local (#101).
+
 ## [0.1.41] - 2026-12-05
 
 ### Adicionado

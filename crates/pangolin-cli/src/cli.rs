@@ -200,6 +200,13 @@ pub(crate) enum VaultAction {
         #[arg(long)]
         force: bool,
     },
+    /// Compute the deterministic SHA-256 Merkle integrity root of the vault
+    Merkle,
+    /// Calibrate Argon2id parameters on this CPU for a target duration (ms)
+    Benchmark {
+        #[arg(long, default_value_t = 300)]
+        target_ms: u64,
+    },
 }
 
 #[derive(Subcommand)]

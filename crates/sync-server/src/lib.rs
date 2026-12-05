@@ -112,6 +112,8 @@ pub struct PushResponse {
 pub fn build_router(state: AppState) -> Router {
     Router::new()
         .route("/health", get(health))
+        .route("/healthz", get(healthz))
+        .route("/metrics", get(metrics))
         .route("/api/v1/auth/register/start", post(registration_start))
         .route("/api/v1/auth/register", post(register))
         .route("/api/v1/auth/challenge", post(challenge))
@@ -133,6 +135,18 @@ pub fn build_router(state: AppState) -> Router {
 
 async fn health() -> &'static str {
     "ok"
+}
+
+async fn healthz() -> Json<serde_json::Value> {
+    Json(serde_json::json!({
+        "status": "ok",
+        "version": env!("CARGO_PKG_VERSION"),
+    }))
+}
+
+async fn metrics(State(state): State<AppState>) -> String {
+    let tracked = state.rate_limiter.hits.lock().unwrap_or_else(|e| e.into_inner()).len();
+    enterprise::render_prometheus_metrics(0, tracked)
 }
 
 fn valid_totp(secret: &str, code: &str, now: u64) -> bool {
