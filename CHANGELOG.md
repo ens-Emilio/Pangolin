@@ -3,6 +3,15 @@
 Todas as mudanças notáveis neste projeto serão documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [0.1.44] - 2026-12-05
+
+### Adicionado
+- **Bloco 1 end-to-end (`v0.1.44`)**:
+  - Comandos Tauri `shamir_split_cmd` e `shamir_combine_cmd` expostos no Desktop (`#102`).
+  - **Travel Mode** integrado ao filtro de itens do Desktop (`#158`).
+  - Captura automática de submissão de formulários (`CREDENTIAL_SUBMITTED`) na extensão de navegador (`#141`, `#142`).
+  - Endpoint `/api/v1/enterprise/capabilities` no `sync-server`.
+
 ## [0.1.43] - 2026-12-05
 
 ### Adicionado

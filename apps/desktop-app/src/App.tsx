@@ -58,9 +58,9 @@ import {
 import { LOCALE_LABELS, TRANSLATIONS, type Locale } from './i18n/translations';
 import { EntropyMeter } from './components/EntropyMeter';
 import { PangolinLogo } from './components/PangolinLogo';
-import { filterByAdvancedQuery } from './utils/vaultPro';
+import { applyTravelMode, filterByAdvancedQuery } from './utils/vaultPro';
 
-const APP_VERSION = 'v0.1.43';
+const APP_VERSION = 'v0.1.44';
 const AUTO_LOCK_MS = 5 * 60 * 1000;
 
 type PanelMode = 'none' | 'generator' | 'audit' | 'export' | 'themes';
@@ -578,9 +578,11 @@ export function App() {
     setAuthStatus({ tone: 'warning', message: t.resetVaultDone });
   };
 
+  const [travelMode] = useState(false);
   const filteredItems = useMemo(() => {
     const q = searchQuery.trim();
-    const preFiltered = items.filter((item) => {
+    const visible = applyTravelMode(items, travelMode);
+    const preFiltered = visible.filter((item) => {
       if (onlyFavorites && !favoriteIds[item.id]) return false;
       if (folderFilter !== 'all' && (foldersMap[item.id] || '') !== folderFilter) return false;
       if (kindFilter !== 'all' && (kindsMap[item.id] || 'login') !== kindFilter) return false;

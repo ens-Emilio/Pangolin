@@ -114,6 +114,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/health", get(health))
         .route("/healthz", get(healthz))
         .route("/metrics", get(metrics))
+        .route("/api/v1/enterprise/capabilities", get(enterprise_capabilities))
         .route("/api/v1/auth/register/start", post(registration_start))
         .route("/api/v1/auth/register", post(register))
         .route("/api/v1/auth/challenge", post(challenge))
@@ -147,6 +148,17 @@ async fn healthz() -> Json<serde_json::Value> {
 async fn metrics(State(state): State<AppState>) -> String {
     let tracked = state.rate_limiter.hits.lock().unwrap_or_else(|e| e.into_inner()).len();
     enterprise::render_prometheus_metrics(0, tracked)
+}
+
+async fn enterprise_capabilities() -> Json<serde_json::Value> {
+    Json(serde_json::json!({
+        "collections_x25519": true,
+        "send_pro": true,
+        "emergency_access": true,
+        "hash_chained_audit_log": true,
+        "device_session_revocation": true,
+        "storage_backends": ["sqlite", "postgres", "s3", "webdav", "lan_p2p"]
+    }))
 }
 
 fn valid_totp(secret: &str, code: &str, now: u64) -> bool {

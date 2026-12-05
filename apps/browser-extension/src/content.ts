@@ -219,3 +219,25 @@ window.addEventListener('keydown', (e) => {
   e.preventDefault();
   chrome.runtime?.sendMessage?.({ type: 'SHORTCUT_AUTOFILL_REQUEST', origin: window.location.origin });
 });
+
+// Pillar 5 (#141, #142): In-page credential capture on form submit
+document.addEventListener(
+  'submit',
+  (ev) => {
+    if (isCrossOriginIframe() || isInsecureHttpForm(window.location.href)) return;
+    const form = ev.target;
+    if (!(form instanceof HTMLFormElement)) return;
+    const pwEl = form.querySelector<HTMLInputElement>('input[type="password"]');
+    if (!pwEl?.value) return;
+    const userEl = form.querySelector<HTMLInputElement>(
+      'input[type="email"], input[type="text"], input[autocomplete="username"]',
+    );
+    chrome.runtime?.sendMessage?.({
+      type: 'CREDENTIAL_SUBMITTED',
+      origin: window.location.origin,
+      username: userEl?.value ?? '',
+      password: pwEl.value,
+    });
+  },
+  true,
+);

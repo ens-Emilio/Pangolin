@@ -858,6 +858,8 @@ pub fn run() {
             tools::toggle_content_protection,
             tools::platform_capabilities,
             mobile_bridge::mobile_security_config,
+            tools::shamir_split_cmd,
+            tools::shamir_combine_cmd,
             tools::open_devtools
         ])
         .run(tauri::generate_context!())

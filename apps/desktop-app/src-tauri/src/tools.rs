@@ -79,3 +79,21 @@ pub(crate) fn open_devtools(window: WebviewWindow) {
     #[cfg(not(debug_assertions))]
     let _ = window;
 }
+
+#[tauri::command]
+pub(crate) fn shamir_split_cmd(
+    secret: String,
+    threshold: u8,
+    total_shares: u8,
+) -> Result<Vec<vault_core::crypto_v2::SecretShare>, String> {
+    vault_core::crypto_v2::shamir_split(secret.as_bytes(), threshold, total_shares)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub(crate) fn shamir_combine_cmd(
+    shares: Vec<vault_core::crypto_v2::SecretShare>,
+) -> Result<String, String> {
+    let bytes = vault_core::crypto_v2::shamir_combine(&shares).map_err(|e| e.to_string())?;
+    String::from_utf8(bytes).map_err(|e| e.to_string())
+}
