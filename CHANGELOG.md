@@ -3,6 +3,12 @@
 Todas as mudanças notáveis neste projeto serão documentadas neste arquivo.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [0.1.47] - 2026-12-05
+
+### Corrigido
+- Alinhamento de `@tauri-apps/api` (`~2.12.0`) com `tauri` (`2.12.7`) e sincronização de `Cargo.lock`/`pnpm-lock.yaml` para builds de release limpos em Linux, macOS e Windows.
+- Ordem de build/typecheck da extensão de navegador e relatório `cargo audit` no CI.
+
 ## [0.1.46] - 2026-12-05
 
 ### Adicionado
