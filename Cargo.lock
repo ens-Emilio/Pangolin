@@ -3192,7 +3192,7 @@ dependencies = [
 
 [[package]]
 name = "pangolin-cli"
-version = "0.1.48"
+version = "0.1.49"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -3212,7 +3212,7 @@ dependencies = [
 
 [[package]]
 name = "pangolin-desktop"
-version = "0.1.48"
+version = "0.1.49"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -4451,7 +4451,7 @@ dependencies = [
 
 [[package]]
 name = "sync-server"
-version = "0.1.48"
+version = "0.1.49"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -5384,7 +5384,7 @@ checksum = "ba73ea9cf16a25df0c8caa16c51acb937d5712a8429db78a3ee29d5dcacd3a65"
 
 [[package]]
 name = "vault-core"
-version = "0.1.48"
+version = "0.1.49"
 dependencies = [
  "argon2",
  "base64 0.22.1",
@@ -5410,7 +5410,7 @@ dependencies = [
 
 [[package]]
 name = "vault-daemon"
-version = "0.1.48"
+version = "0.1.49"
 dependencies = [
  "arboard",
  "base64 0.22.1",
@@ -5427,7 +5427,7 @@ dependencies = [
 
 [[package]]
 name = "vault-wasm"
-version = "0.1.48"
+version = "0.1.49"
 dependencies = [
  "base64 0.22.1",
  "getrandom 0.2.17",

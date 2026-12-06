@@ -2,26 +2,27 @@
 
 :root,
 [data-theme="black"] {
+  color-scheme: dark;
   --bg: #000000;
-  --surface: rgba(14, 14, 14, 0.86);
-  --surface-solid: #0e0e0e;
-  --surface-hover: rgba(32, 32, 32, 0.78);
-  --bar-bg: rgba(10, 10, 10, 0.88);
-  --row-bg: rgba(18, 18, 18, 0.72);
-  --well-bg: rgba(8, 8, 8, 0.88);
-  --input-bg: rgba(10, 10, 10, 0.88);
+  --surface: rgba(18, 18, 18, 0.94);
+  --surface-solid: #121212;
+  --surface-hover: rgba(38, 38, 38, 0.88);
+  --bar-bg: rgba(10, 10, 10, 0.94);
+  --row-bg: rgba(22, 22, 22, 0.85);
+  --well-bg: rgba(12, 12, 12, 0.92);
+  --input-bg: #0e0e0e;
   --input-bg-focus: #050505;
-  --border: rgba(255, 255, 255, 0.16);
-  --border-subtle: rgba(255, 255, 255, 0.09);
+  --border: rgba(255, 255, 255, 0.22);
+  --border-subtle: rgba(255, 255, 255, 0.12);
   --border-focus: #ffffff;
   --glass-highlight: rgba(255, 255, 255, 0.14);
   --text: #ffffff;
-  --muted: #a1a1aa;
+  --muted: #b4b4bd;
   --primary: #ffffff;
   --primary-hover: #e4e4e7;
   --primary-text: #000000;
-  --secondary: rgba(255, 255, 255, 0.07);
-  --secondary-hover: rgba(255, 255, 255, 0.14);
+  --secondary: rgba(255, 255, 255, 0.11);
+  --secondary-hover: rgba(255, 255, 255, 0.18);
   --danger: #ef4444;
   --danger-hover: #dc2626;
   --warning: #f59e0b;
@@ -36,6 +37,7 @@
 }
 
 [data-theme="white"] {
+  color-scheme: light;
   --bg: #ffffff;
   --surface: rgba(248, 248, 248, 0.92);
   --surface-solid: #f8f8f8;
@@ -63,6 +65,7 @@
 }
 
 [data-theme="high-contrast"] {
+  color-scheme: dark;
   --bg: #000000;
   --surface: #000000;
   --surface-solid: #000000;
@@ -160,6 +163,11 @@
 
   .pangolin-input::placeholder {
     color: var(--muted);
+  }
+
+  select.pangolin-input option {
+    background-color: var(--surface-solid);
+    color: var(--text);
   }
 
   .pangolin-input::-webkit-search-cancel-button {

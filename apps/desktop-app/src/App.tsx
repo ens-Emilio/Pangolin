@@ -64,8 +64,9 @@ import {
   generateEmergencyKitHtml,
 } from './utils/vaultPro';
 import { checkForAppUpdate, type AvailableUpdate } from './utils/updater';
+import pkg from '../package.json';
 
-const APP_VERSION = 'v0.1.47';
+const APP_VERSION = `v${pkg.version}`;
 const AUTO_LOCK_MS = 5 * 60 * 1000;
 
 type PanelMode = 'none' | 'generator' | 'audit' | 'export' | 'themes';
@@ -240,6 +241,9 @@ export function App() {
   const [lastActivityAt, setLastActivityAt] = useState<number>(() => Date.now());
   const [availableUpdate, setAvailableUpdate] = useState<AvailableUpdate | null>(null);
   const [updateProgress, setUpdateProgress] = useState<number | null>(null);
+  const [themesOpen, setThemesOpen] = useState(false);
+  const [localeMenuOpen, setLocaleMenuOpen] = useState(false);
+  const [sortBy, setSortBy] = useState<'recent' | 'az'>('recent');
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [totpCache, setTotpCache] = useState<Record<string, { code: string; remainingSec: number } | null>>({});
 
@@ -603,12 +607,32 @@ export function App() {
       return true;
     });
     const list = q ? filterByAdvancedQuery(preFiltered, q) : preFiltered;
-    return [...list].sort((a, b) => Number(!!favoriteIds[b.id]) - Number(!!favoriteIds[a.id]));
-  }, [items, searchQuery, onlyFavorites, favoriteIds, statusFilter, folderFilter, foldersMap, kindFilter, kindsMap]);
+    return [...list].sort((a, b) => {
+      const favDiff = Number(!!favoriteIds[b.id]) - Number(!!favoriteIds[a.id]);
+      if (favDiff !== 0) return favDiff;
+      if (sortBy === 'az') {
+        return a.title.localeCompare(b.title, undefined, { sensitivity: 'base' });
+      }
+      return 0;
+    });
+  }, [items, searchQuery, onlyFavorites, favoriteIds, statusFilter, folderFilter, foldersMap, kindFilter, kindsMap, sortBy]);
 
   const availableFolders = useMemo(
     () => Array.from(new Set(Object.values(foldersMap).filter(Boolean))).sort(),
     [foldersMap]
+  );
+
+  const availableTags = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          items
+            .flatMap((it) => it.tags ?? [])
+            .map((tag) => tag.trim())
+            .filter(Boolean)
+        )
+      ).sort(),
+    [items]
   );
 
   const toggleFavorite = (id: string) => {
@@ -1142,7 +1166,16 @@ export function App() {
         <div className="flex min-h-screen flex-col">
           <header className="pangolin-glass-bar sticky top-0 z-30 flex min-h-[56px] flex-wrap items-center justify-between gap-3 border-b px-5 py-2">
             <div className="flex items-center gap-3">
-              <div className="flex items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setPanelMode('none');
+                  setThemesOpen(false);
+                  setLocaleMenuOpen(false);
+                }}
+                className="flex items-center gap-2.5 rounded-[8px] px-1 py-0.5 text-left transition-opacity hover:opacity-85"
+                title="Voltar ao Cofre"
+              >
                 <PangolinLogo size={26} className="text-[var(--text)]" />
                 <span className="brand text-[1.1rem] font-bold leading-[1.3] tracking-[0.01em] text-[var(--text)]">
                   Pangolin
@@ -1150,7 +1183,7 @@ export function App() {
                 <span className="font-pangolin-mono text-[0.7rem] text-[var(--muted)]">
                   {APP_VERSION}
                 </span>
-              </div>
+              </button>
               <span aria-hidden="true" className="text-[var(--border)]">
                 |
               </span>
@@ -1193,7 +1226,24 @@ export function App() {
               <div className="actions flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => setPanelMode((m) => (m === 'audit' ? 'none' : 'audit'))}
+                  onClick={() => {
+                    setPanelMode('none');
+                    setThemesOpen(false);
+                    setLocaleMenuOpen(false);
+                  }}
+                  className={`pangolin-btn pangolin-btn-sm ${
+                    panelMode === 'none' ? 'pangolin-btn-primary' : 'pangolin-btn-secondary'
+                  }`}
+                >
+                  Cofre
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPanelMode((m) => (m === 'audit' ? 'none' : 'audit'));
+                    setThemesOpen(false);
+                    setLocaleMenuOpen(false);
+                  }}
                   className={`pangolin-btn pangolin-btn-sm ${
                     panelMode === 'audit' ? 'pangolin-btn-primary' : 'pangolin-btn-secondary'
                   }`}
@@ -1202,7 +1252,11 @@ export function App() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setPanelMode((m) => (m === 'generator' ? 'none' : 'generator'))}
+                  onClick={() => {
+                    setPanelMode((m) => (m === 'generator' ? 'none' : 'generator'));
+                    setThemesOpen(false);
+                    setLocaleMenuOpen(false);
+                  }}
                   className={`pangolin-btn pangolin-btn-sm ${
                     panelMode === 'generator' ? 'pangolin-btn-primary' : 'pangolin-btn-secondary'
                   }`}
@@ -1211,32 +1265,153 @@ export function App() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setPanelMode((m) => (m === 'export' ? 'none' : 'export'))}
+                  onClick={() => {
+                    setPanelMode((m) => (m === 'export' ? 'none' : 'export'));
+                    setThemesOpen(false);
+                    setLocaleMenuOpen(false);
+                  }}
                   className={`pangolin-btn pangolin-btn-sm ${
                     panelMode === 'export' ? 'pangolin-btn-primary' : 'pangolin-btn-secondary'
                   }`}
                 >
                   {t.export}
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setPanelMode((m) => (m === 'themes' ? 'none' : 'themes'))}
-                  className={`pangolin-btn pangolin-btn-sm ${
-                    panelMode === 'themes' ? 'pangolin-btn-primary' : 'pangolin-btn-secondary'
-                  }`}
-                >
-                  <Palette size={13} />
-                  {t.themes}
-                </button>
-                <button
-                  type="button"
-                  onClick={cycleLocale}
-                  className="pangolin-btn pangolin-btn-secondary pangolin-btn-sm"
-                  aria-label="Switch language"
-                >
-                  <Globe size={13} />
-                  {LOCALE_LABELS[locale]}
-                </button>
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setThemesOpen((o) => !o);
+                      setLocaleMenuOpen(false);
+                    }}
+                    className={`pangolin-btn pangolin-btn-sm ${
+                      themesOpen ? 'pangolin-btn-primary' : 'pangolin-btn-secondary'
+                    }`}
+                  >
+                    <Palette size={13} />
+                    {t.themes}
+                  </button>
+                  {themesOpen && (
+                    <div
+                      role="dialog"
+                      aria-label={t.themesPanelTitle}
+                      className="absolute right-0 top-full z-50 mt-2 w-72 rounded-[12px] border border-[var(--border)] bg-[var(--surface-solid)] p-4 text-[var(--text)] shadow-2xl"
+                    >
+                      <div className="mb-2 flex items-center justify-between border-b border-[var(--border-subtle)] pb-2">
+                        <strong className="text-[0.88rem] text-[var(--text)]">{t.themes}</strong>
+                        <button
+                          type="button"
+                          onClick={() => setThemesOpen(false)}
+                          className="rounded p-1 text-[var(--muted)] hover:bg-[var(--secondary-hover)] hover:text-[var(--text)]"
+                          aria-label="Fechar temas"
+                        >
+                          <X size={13} />
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setTheme('black')}
+                          className={`pangolin-btn pangolin-btn-sm ${
+                            theme === 'black' ? 'pangolin-btn-primary' : 'pangolin-btn-secondary'
+                          }`}
+                        >
+                          <Moon size={13} />
+                          Black
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setTheme('white')}
+                          className={`pangolin-btn pangolin-btn-sm ${
+                            theme === 'white' ? 'pangolin-btn-primary' : 'pangolin-btn-secondary'
+                          }`}
+                        >
+                          <Sun size={13} />
+                          White
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setTheme('high-contrast')}
+                          className={`pangolin-btn pangolin-btn-sm ${
+                            theme === 'high-contrast' ? 'pangolin-btn-primary' : 'pangolin-btn-secondary'
+                          }`}
+                        >
+                          WCAG AAA
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setTheme('system')}
+                          className={`pangolin-btn pangolin-btn-sm ${
+                            theme === 'system' ? 'pangolin-btn-primary' : 'pangolin-btn-secondary'
+                          }`}
+                        >
+                          Auto (SO)
+                        </button>
+                      </div>
+                      <div className="mt-3 flex items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-3 text-[0.78rem] text-[var(--muted)]">
+                        <label htmlFor="quickFontSizeRange">Fonte ({fontSizePx}px)</label>
+                        <input
+                          id="quickFontSizeRange"
+                          type="range"
+                          min={14}
+                          max={20}
+                          value={fontSizePx}
+                          onChange={(e) => setFontSizePx(Number(e.target.value))}
+                          className="w-28 accent-[var(--primary)]"
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setThemesOpen(false);
+                          setPanelMode('themes');
+                        }}
+                        className="pangolin-btn pangolin-btn-secondary pangolin-btn-sm mt-3 w-full text-[0.76rem]"
+                      >
+                        Configurações avançadas…
+                      </button>
+                    </div>
+                  )}
+                </div>
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLocaleMenuOpen((o) => !o);
+                      setThemesOpen(false);
+                    }}
+                    className={`pangolin-btn pangolin-btn-sm ${
+                      localeMenuOpen ? 'pangolin-btn-primary' : 'pangolin-btn-secondary'
+                    }`}
+                    aria-label="Switch language"
+                  >
+                    <Globe size={13} />
+                    {LOCALE_LABELS[locale]}
+                  </button>
+                  {localeMenuOpen && (
+                    <div
+                      role="menu"
+                      aria-label="Idiomas"
+                      className="absolute right-0 top-full z-50 mt-2 flex w-40 flex-col gap-1 rounded-[10px] border border-[var(--border)] bg-[var(--surface-solid)] p-1.5 text-[var(--text)] shadow-2xl"
+                    >
+                      {(Object.entries(LOCALE_LABELS) as Array<[Locale, string]>).map(([code, label]) => (
+                        <button
+                          key={code}
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setLocale(code);
+                            setLocaleMenuOpen(false);
+                          }}
+                          className={`pangolin-btn pangolin-btn-sm justify-start ${
+                            locale === code ? 'pangolin-btn-primary' : 'pangolin-btn-secondary'
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
                 <button
                   type="button"
                   onClick={() => void lockVault()}
@@ -1531,6 +1706,8 @@ export function App() {
                       </button>
                       <button
                         type="button"
+                        title="Gerar senha forte"
+                        aria-label="Gerar senha forte"
                         onClick={async () => {
                           const next = await generateStrongPassword(genOpts);
                           setItemPass(next);
@@ -1550,76 +1727,122 @@ export function App() {
                   )}
                 </div>
 
-                <div className="flex flex-col gap-1">
-                  <label htmlFor="itemTotp" className="text-[0.85rem] text-[var(--muted)]">
-                    {t.totpLabel}
-                  </label>
-                  <input
-                    id="itemTotp"
-                    type="text"
-                    value={itemTotp}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      if (val.startsWith('otpauth://')) {
-                        try {
-                          const u = new URL(val);
-                          const sec = u.searchParams.get('secret');
-                          if (sec) {
-                            setItemTotp(sec.toUpperCase());
-                            return;
+                <details
+                  open={Boolean(editingId || itemTotp || itemTags || itemFolder || customFieldsInput)}
+                  className="rounded-[8px] border border-[var(--border-subtle)] bg-[var(--well-bg)] p-2.5"
+                >
+                  <summary className="cursor-pointer select-none text-[0.82rem] font-medium text-[var(--text)]">
+                    Mais opções (2FA, Tags, Pasta, Campos)
+                  </summary>
+                  <div className="mt-2.5 flex flex-col gap-[10px]">
+                    <div className="flex flex-col gap-1">
+                      <label htmlFor="itemTotp" className="text-[0.85rem] text-[var(--muted)]">
+                        {t.totpLabel}
+                      </label>
+                      <input
+                        id="itemTotp"
+                        type="text"
+                        value={itemTotp}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          if (val.startsWith('otpauth://')) {
+                            try {
+                              const u = new URL(val);
+                              const sec = u.searchParams.get('secret');
+                              if (sec) {
+                                setItemTotp(sec.toUpperCase());
+                                return;
+                              }
+                            } catch {
+                              // fallback raw
+                            }
                           }
-                        } catch {
-                          // fallback raw
-                        }
-                      }
-                      setItemTotp(val);
-                    }}
-                    placeholder="JBSWY3DPEHPK3PXP ou otpauth://..."
-                    className="pangolin-input font-pangolin-mono text-[0.85rem]"
-                  />
-                </div>
+                          setItemTotp(val);
+                        }}
+                        placeholder="JBSWY3DPEHPK3PXP ou otpauth://..."
+                        className="pangolin-input font-pangolin-mono text-[0.85rem]"
+                      />
+                    </div>
 
-                <div className="flex flex-col gap-1">
-                  <label htmlFor="itemTags" className="text-[0.85rem] text-[var(--muted)]">
-                    {t.tagsLabel}
-                  </label>
-                  <input
-                    id="itemTags"
-                    type="text"
-                    value={itemTags}
-                    onChange={(e) => setItemTags(e.target.value)}
-                    placeholder="infra, work"
-                    className="pangolin-input"
-                  />
-                </div>
+                    <div className="flex flex-col gap-1">
+                      <label htmlFor="itemTags" className="text-[0.85rem] text-[var(--muted)]">
+                        {t.tagsLabel}
+                      </label>
+                      <input
+                        id="itemTags"
+                        type="text"
+                        value={itemTags}
+                        onChange={(e) => setItemTags(e.target.value)}
+                        placeholder="infra, work"
+                        className="pangolin-input"
+                      />
+                      {availableTags.length > 0 && (
+                        <div className="flex flex-wrap gap-1 pt-1">
+                          {availableTags.slice(0, 8).map((tag) => {
+                            const current = itemTags
+                              .split(',')
+                              .map((s) => s.trim())
+                              .filter(Boolean);
+                            const active = current.includes(tag);
+                            return (
+                              <button
+                                key={tag}
+                                type="button"
+                                onClick={() => {
+                                  const next = active
+                                    ? current.filter((x) => x !== tag)
+                                    : [...current, tag];
+                                  setItemTags(next.join(', '));
+                                }}
+                                className={`rounded px-2 py-0.5 text-[0.72rem] border ${
+                                  active
+                                    ? 'border-[var(--primary)] bg-[var(--primary)] text-[var(--primary-text)]'
+                                    : 'border-[var(--border)] bg-[var(--secondary)] text-[var(--text)] hover:bg-[var(--secondary-hover)]'
+                                }`}
+                              >
+                                #{tag}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
 
-                <div className="flex flex-col gap-1">
-                  <label htmlFor="itemFolder" className="text-[0.85rem] text-[var(--muted)]">
-                    Pasta (opcional)
-                  </label>
-                  <input
-                    id="itemFolder"
-                    type="text"
-                    value={itemFolder}
-                    onChange={(e) => setItemFolder(e.target.value)}
-                    placeholder="Trabalho / Pessoal"
-                    className="pangolin-input"
-                  />
-                </div>
+                    <div className="flex flex-col gap-1">
+                      <label htmlFor="itemFolder" className="text-[0.85rem] text-[var(--muted)]">
+                        Pasta (opcional)
+                      </label>
+                      <input
+                        id="itemFolder"
+                        type="text"
+                        list="existing-folders"
+                        value={itemFolder}
+                        onChange={(e) => setItemFolder(e.target.value)}
+                        placeholder="Trabalho / Pessoal"
+                        className="pangolin-input"
+                      />
+                      <datalist id="existing-folders">
+                        {availableFolders.map((f) => (
+                          <option key={f} value={f} />
+                        ))}
+                      </datalist>
+                    </div>
 
-                <div className="flex flex-col gap-1">
-                  <label htmlFor="itemCustomFields" className="text-[0.85rem] text-[var(--muted)]">
-                    Campos Personalizados (chave=valor)
-                  </label>
-                  <input
-                    id="itemCustomFields"
-                    type="text"
-                    value={customFieldsInput}
-                    onChange={(e) => setCustomFieldsInput(e.target.value)}
-                    placeholder="env=prod, pin=1234"
-                    className="pangolin-input font-pangolin-mono text-[0.82rem]"
-                  />
-                </div>
+                    <div className="flex flex-col gap-1">
+                      <label htmlFor="itemCustomFields" className="text-[0.85rem] text-[var(--muted)]">
+                        Campos Personalizados (chave=valor)
+                      </label>
+                      <input
+                        id="itemCustomFields"
+                        type="text"
+                        value={customFieldsInput}
+                        onChange={(e) => setCustomFieldsInput(e.target.value)}
+                        placeholder="env=prod, pin=1234"
+                        className="pangolin-input font-pangolin-mono text-[0.82rem]"
+                      />
+                    </div>
+                  </div>
+                </details>
 
                 {formFeedback && (
                   <p
@@ -1684,8 +1907,8 @@ export function App() {
               aria-labelledby="vault-list-heading"
               className="pangolin-glass-card flex min-w-0 flex-col gap-[10px] rounded-[12px] p-[18px]"
             >
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <h2 id="vault-list-heading" className="text-[1.1rem] font-bold leading-[1.3] text-[var(--text)]">
                     {t.vaultHeading}
                   </h2>
@@ -1744,6 +1967,15 @@ export function App() {
                       ))}
                     </select>
                   )}
+                  <select
+                    value={sortBy}
+                    onChange={(e) => setSortBy(e.target.value as 'recent' | 'az')}
+                    className="pangolin-input py-1 px-2 text-[0.78rem]"
+                    aria-label="Sort credentials"
+                  >
+                    <option value="recent">Recentes</option>
+                    <option value="az">A–Z</option>
+                  </select>
                   <select
                     value={kindFilter}
                     onChange={(e) => setKindFilter(e.target.value)}
@@ -2068,7 +2300,7 @@ export function App() {
                     className="pangolin-btn pangolin-btn-secondary pangolin-btn-sm"
                   >
                     <X size={13} />
-                    {t.closeEsc}
+                    Voltar ao Cofre (Esc)
                   </button>
                 </div>
 
