@@ -781,13 +781,7 @@ fn vault_health_score_cmd(
     Ok(vault_core::advanced::compute_vault_health_score(&items))
 }
 
-#[tauri::command]
-fn create_rotated_backup(
-    max_backups: Option<usize>,
-    state: State<'_, DesktopVaultState>,
-) -> Result<String, String> {
-    let st = state.inner.lock().unwrap_or_else(|e| e.into_inner());
-    let src = st.storage_path.as_ref().ok_or("no storage path")?;
+fn create_rotated_backup_file(src: &std::path::Path, max_backups: usize) -> Result<PathBuf, String> {
     if !src.exists() {
         return Err("vault file not found".into());
     }
@@ -796,11 +790,11 @@ fn create_rotated_backup(
         .ok_or("invalid path")?
         .join("backups");
     fs::create_dir_all(&backup_dir).map_err(|e| e.to_string())?;
-    let ts = Utc::now().format("%Y%m%dT%H%M%SZ");
+    let ts = Utc::now().format("%Y%m%dT%H%M%S%.3fZ");
     let dst = backup_dir.join(format!("vault-{ts}.pangolin.json"));
     fs::copy(src, &dst).map_err(|e| e.to_string())?;
 
-    let keep = max_backups.unwrap_or(5).max(1);
+    let keep = max_backups.max(1);
     let mut entries: Vec<PathBuf> = fs::read_dir(&backup_dir)
         .map_err(|e| e.to_string())?
         .filter_map(|e| e.ok().map(|d| d.path()))
@@ -812,12 +806,29 @@ fn create_rotated_backup(
             entries.remove(0);
         }
     }
+    Ok(dst)
+}
+
+#[tauri::command]
+fn create_rotated_backup(
+    max_backups: Option<usize>,
+    state: State<'_, DesktopVaultState>,
+) -> Result<String, String> {
+    let st = state.inner.lock().unwrap_or_else(|e| e.into_inner());
+    let src = st.storage_path.as_ref().ok_or("no storage path")?;
+    let dst = create_rotated_backup_file(src, max_backups.unwrap_or(5))?;
     Ok(dst.to_string_lossy().to_string())
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    let builder = builder
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init());
+
+    builder
         .setup(|app| {
             let path = app.path().app_data_dir()
                 .map(|directory| directory.join("vault.pangolin.json"))
@@ -953,4 +964,156 @@ mod tests {
         assert!(!restored.deleted);
     }
 
+    #[test]
+    fn end_to_end_recovery_key_and_encrypted_backup_roundtrip() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("vault.pangolin.json");
+        let kdf = KdfParams::test_fast();
+        let salt = generate_salt();
+        let orig_keys = derive_key_bundle(b"OriginalMaster#2026", &salt, kdf).unwrap();
+        let vault_key = VaultKey::generate();
+        let recovery_key = RecoveryKey::generate();
+        let recovery_display = recovery_key.to_formatted();
+
+        let wrapped_master = vault_key.wrap(&orig_keys.master_encryption_key).unwrap();
+        let wrapped_recovery = vault_key.wrap_with_recovery_key(&recovery_key).unwrap();
+
+        let item_bank = VaultItem::new_login(
+            "Banco Principal",
+            LoginData {
+                username: "emilio@example.com".into(),
+                password: "BankSecret!9988".into(),
+                urls: vec!["https://banco.example.com".into()],
+                totp_secret: Some("JBSWY3DPEHPK3PXP".into()),
+                notes: Some("Conta corrente".into()),
+            },
+        );
+        let item_email = VaultItem::new_login(
+            "Email Pessoal",
+            LoginData {
+                username: "emilio@mail.example".into(),
+                password: "MailSecret!7766".into(),
+                urls: vec!["https://mail.example".into()],
+                totp_secret: None,
+                notes: None,
+            },
+        );
+
+        let enc_items = vec![
+            EncryptedItem::encrypt(&item_bank, &vault_key).unwrap(),
+            EncryptedItem::encrypt(&item_email, &vault_key).unwrap(),
+        ];
+
+        // 1. Persist initial vault to disk
+        {
+            let state = DesktopVaultState::open(Ok(path.clone()));
+            let mut vault = state.inner.lock().unwrap_or_else(|e| e.into_inner());
+            vault.salt_b64 = Some(B64.encode(salt));
+            vault.kdf_params = kdf;
+            vault.wrapped_vault_key = Some(wrapped_master.clone());
+            vault.recovery_wrapped_vault_key = Some(wrapped_recovery.clone());
+            vault.encrypted_items = enc_items.clone();
+            vault.vault_key = Some(vault_key.clone());
+            vault.persist().unwrap();
+        }
+
+        // 2. Export encrypted JSON backup and verify zero plaintext leakage
+        let bundle = VaultExportBundle {
+            format_version: 1,
+            exported_at: Utc::now(),
+            salt_b64: B64.encode(salt),
+            kdf_params: kdf,
+            wrapped_vault_key: wrapped_master,
+            items: enc_items,
+        };
+        let exported_json = serde_json::to_string_pretty(&bundle).unwrap();
+        for secret in ["BankSecret!9988", "MailSecret!7766", "JBSWY3DPEHPK3PXP"] {
+            assert!(!exported_json.contains(secret));
+        }
+
+        // 3. Simulate total wipe and restore from encrypted backup JSON
+        let parsed_bundle: VaultExportBundle = serde_json::from_str(&exported_json).unwrap();
+        let restored_salt = B64.decode(&parsed_bundle.salt_b64).unwrap();
+        let restored_keys =
+            derive_key_bundle(b"OriginalMaster#2026", &restored_salt, parsed_bundle.kdf_params)
+                .unwrap();
+        let restored_vk = VaultKey::unwrap(
+            &parsed_bundle.wrapped_vault_key,
+            &restored_keys.master_encryption_key,
+        )
+        .unwrap();
+        let restored_items: Vec<VaultItem> = parsed_bundle
+            .items
+            .iter()
+            .map(|e| e.decrypt(&restored_vk).unwrap())
+            .collect();
+        assert_eq!(restored_items.len(), 2);
+        assert_eq!(restored_items[0].payload, item_bank.payload);
+        assert_eq!(restored_items[1].payload, item_email.payload);
+
+        // 4. Simulate forgotten master password: recover using 256-bit Recovery Key and set new master password
+        let parsed_recovery = RecoveryKey::from_formatted(&recovery_display).unwrap();
+        let recovered_vk =
+            VaultKey::unwrap_with_recovery_key(&wrapped_recovery, &parsed_recovery).unwrap();
+        let new_salt = generate_salt();
+        let new_keys = derive_key_bundle(b"RecoveredMaster#2026", &new_salt, kdf).unwrap();
+        let new_wrapped = recovered_vk.wrap(&new_keys.master_encryption_key).unwrap();
+
+        {
+            let state = DesktopVaultState::open(Ok(path.clone()));
+            let mut vault = state.inner.lock().unwrap_or_else(|e| e.into_inner());
+            vault.salt_b64 = Some(B64.encode(new_salt));
+            vault.wrapped_vault_key = Some(new_wrapped);
+            vault.persist().unwrap();
+        }
+
+        // 5. Reload from disk in a brand-new state: old password fails, new password unlocks everything
+        let fresh_state = DesktopVaultState::open(Ok(path));
+        let fresh_vault = fresh_state.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let disk_salt = B64.decode(fresh_vault.salt_b64.as_ref().unwrap()).unwrap();
+        let wrong_keys =
+            derive_key_bundle(b"OriginalMaster#2026", &disk_salt, fresh_vault.kdf_params).unwrap();
+        assert!(VaultKey::unwrap(
+            fresh_vault.wrapped_vault_key.as_ref().unwrap(),
+            &wrong_keys.master_encryption_key,
+        )
+        .is_err());
+
+        let ok_keys =
+            derive_key_bundle(b"RecoveredMaster#2026", &disk_salt, fresh_vault.kdf_params).unwrap();
+        let final_vk = VaultKey::unwrap(
+            fresh_vault.wrapped_vault_key.as_ref().unwrap(),
+            &ok_keys.master_encryption_key,
+        )
+        .unwrap();
+        let final_items: Vec<VaultItem> = fresh_vault
+            .encrypted_items
+            .iter()
+            .map(|e| e.decrypt(&final_vk).unwrap())
+            .collect();
+        assert_eq!(final_items.len(), 2);
+        assert_eq!(final_items[0].payload, item_bank.payload);
+        assert_eq!(final_items[1].payload, item_email.payload);
+    }
+
+    #[test]
+    fn pre_update_rotated_backup_creates_and_prunes_snapshots() {
+        let dir = tempfile::tempdir().unwrap();
+        let vault_path = dir.path().join("vault.pangolin.json");
+        let payload = br#"{"format_version":1,"items":[]}"#;
+        fs::write(&vault_path, payload).unwrap();
+
+        let mut last_backup = PathBuf::new();
+        for _ in 0..5 {
+            last_backup = create_rotated_backup_file(&vault_path, 3).unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+
+        assert_eq!(fs::read(&last_backup).unwrap(), payload);
+        let backups: Vec<_> = fs::read_dir(dir.path().join("backups"))
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .collect();
+        assert_eq!(backups.len(), 3);
+    }
 }

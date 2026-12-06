@@ -143,10 +143,15 @@ export function applyTravelMode(
 }
 
 // #159 Printable Emergency Kit HTML
-export function generateEmergencyKitHtml(accountEmail: string, recoveryKey: string): string {
+export function generateEmergencyKitHtml(
+  accountEmail: string,
+  recoveryKey: string,
+  syncUrl = ''
+): string {
   const safeEmail = accountEmail.replace(/</g, '&lt;');
   const safeKey = recoveryKey.replace(/</g, '&lt;');
-  return `<!doctype html><html><head><meta charset="utf-8"><title>Pangolin Emergency Kit</title></head><body style="font-family:sans-serif;max-width:680px;margin:2rem auto;padding:1.5rem;border:2px solid #111"><h1>Pangolin Emergency Kit</h1><p><strong>Conta:</strong> ${safeEmail}</p><p><strong>Chave de Recuperação (256-bit):</strong></p><pre style="font-size:1.1rem;padding:1rem;background:#f4f4f4">${safeKey}</pre><p>Guarde este documento em local físico seguro. O Pangolin não possui porta dos fundos nem acesso à sua senha mestre.</p></body></html>`;
+  const safeSync = syncUrl.replace(/</g, '&lt;') || 'Cofre local (offline)';
+  return `<!doctype html><html><head><meta charset="utf-8"><title>Pangolin Emergency Kit</title><style>body{font-family:system-ui,-apple-system,sans-serif;max-width:680px;margin:2rem auto;padding:2rem;border:2px solid #111;color:#111}h1{margin-top:0;font-size:1.5rem}pre{font-size:1.05rem;padding:1rem;background:#f4f4f4;border:1px solid #ddd;word-break:break-all}.handwrite{border:1px dashed #666;height:3.2rem;margin:0.5rem 0 1.25rem;padding:0.5rem;font-size:0.8rem;color:#666}@media print{body{margin:0;border-width:1px}}</style></head><body><h1>Pangolin — Kit de Emergência</h1><p><strong>Conta / Cofre:</strong> ${safeEmail}</p><p><strong>Servidor de Sync:</strong> ${safeSync}</p><p><strong>Senha Mestra (anote à caneta após imprimir):</strong></p><div class="handwrite">__________________________________________________________</div><p><strong>Chave de Recuperação (256-bit):</strong></p><pre>${safeKey}</pre><p style="font-size:0.88rem;line-height:1.5">Guarde este documento em local físico seguro. Como o Pangolin não armazena sua senha mestra, esta chave é a única forma de recuperar o acesso ao cofre.</p></body></html>`;
 }
 
 // #160 Master Password Onboarding Evaluator

@@ -6,20 +6,26 @@ Monorepo open-source em **Rust + TypeScript** para um gerenciador de senhas **Ze
 
 ## Principais Recursos
 
-- **Arquitetura Zero-Knowledge**: Toda a criptografia e descriptografia ocorre localmente no dispositivo antes de qualquer exportação ou sincronização.
-- **Criptografia Moderna (`vault-core`)**:
-  - **Argon2id** (`64 MiB`, `3` iterações, `4` threads no desktop) para derivação da chave mestra.
-  - **HKDF-SHA256** com separação de domínio entre `AuthKey` e `MasterEncryptionKey`.
-  - **XChaCha20-Poly1305** (AEAD) com nonces aleatórios via `OsRng` e AAD autenticado.
-  - **Zeroização de Memória (`zeroize`)**: chaves sensíveis limpas automaticamente ao sair de escopo (`ZeroizeOnDrop`).
-- **Higiene de Memória & Bloqueio Rápido**:
-  - Limpeza automática da área de transferência após **20 segundos**.
+- **Privacidade Local (Zero-Knowledge)**: Suas senhas são cifradas no seu dispositivo antes de saírem pela rede — o servidor recebe apenas dados cifrados e nunca tem acesso às suas credenciais.
+- **Higiene de Memória e Bloqueio Rápido**:
+  - Limpeza automática da área de transferência após **20 segundos**, com opção de limpar imediatamente.
   - Bloqueio automático por inatividade (**5 minutos**) e atalho rápido **`Ctrl+L`**.
-- **Interface Monocromática (Black or White) + Área de Temas**:
+  - Proteção contra *core dumps* no daemon local (`PR_SET_DUMPABLE = 0` no Linux).
+- **Interface Monocromática (Black / White) e Temas**:
   - Ícone SVG exclusivo de pangolim enrolado.
-  - Paleta **Black** (padrão) e **White** com alternância instantânea.
-  - Área dedicada de **Temas Personalizados** pronta para expansão futura.
-- **Ferramentas Integradas**: Gerador CSPRNG com medidor de entropia em bits, TOTP (RFC 6238) em tempo real, auditoria de senhas fracas/reutilizadas e exportação de backup JSON criptografado.
+  - Paleta **Black** (padrão) e **White** com alternância instantânea e área dedicada de temas.
+- **Ferramentas Integradas**: Gerador de senhas fortes com medidor de entropia, TOTP (RFC 6238) em tempo real, auditoria de senhas fracas ou reutilizadas, importação de outros gerenciadores (Bitwarden, KeePass, 1Password, Chrome/CSV) e Kit de Emergência imprimível.
+
+<details>
+<summary>Ver detalhes criptográficos</summary>
+
+- **Argon2id** (`64 MiB`, `3` iterações, `4` threads no desktop) para derivação da chave mestra.
+- **HKDF-SHA256** com separação de domínio entre `AuthKey` e `MasterEncryptionKey`.
+- **XChaCha20-Poly1305** (AEAD) com nonces aleatórios via `OsRng` e AAD autenticado.
+- **OPAQUE (PAKE)** para autenticação no `sync-server` sem trafegar a senha ou seu hash.
+- **Zeroização de Memória (`zeroize`)**: chaves sensíveis limpas automaticamente ao sair de escopo (`ZeroizeOnDrop`).
+
+</details>
 
 ## Estrutura do Workspace
 

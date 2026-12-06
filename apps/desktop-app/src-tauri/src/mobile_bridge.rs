@@ -35,6 +35,7 @@ impl Default for MobileSecurityConfig {
 
 /// #162 Android AutofillService `onSaveRequest` payload
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[allow(dead_code)]
 pub struct MobileAutofillSaveRequest {
     pub package_name: String,
     pub web_domain: Option<String>,
@@ -44,6 +45,7 @@ pub struct MobileAutofillSaveRequest {
 
 /// #167 Home-screen TOTP widget entry (biometric-gated)
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[allow(dead_code)]
 pub struct MobileTotpWidgetEntry {
     pub item_id: String,
     pub label: String,

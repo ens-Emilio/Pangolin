@@ -58,7 +58,12 @@ import {
 import { LOCALE_LABELS, TRANSLATIONS, type Locale } from './i18n/translations';
 import { EntropyMeter } from './components/EntropyMeter';
 import { PangolinLogo } from './components/PangolinLogo';
-import { applyTravelMode, filterByAdvancedQuery } from './utils/vaultPro';
+import {
+  applyTravelMode,
+  filterByAdvancedQuery,
+  generateEmergencyKitHtml,
+} from './utils/vaultPro';
+import { checkForAppUpdate, type AvailableUpdate } from './utils/updater';
 
 const APP_VERSION = 'v0.1.47';
 const AUTO_LOCK_MS = 5 * 60 * 1000;
@@ -232,6 +237,9 @@ export function App() {
   const [revealedIds, setRevealedIds] = useState<Record<string, boolean>>({});
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [copiedTimer, setCopiedTimer] = useState<{ id: string; seconds: number } | null>(null);
+  const [lastActivityAt, setLastActivityAt] = useState<number>(() => Date.now());
+  const [availableUpdate, setAvailableUpdate] = useState<AvailableUpdate | null>(null);
+  const [updateProgress, setUpdateProgress] = useState<number | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [totpCache, setTotpCache] = useState<Record<string, { code: string; remainingSec: number } | null>>({});
 
@@ -296,12 +304,14 @@ export function App() {
   }, [locale]);
 
   useEffect(() => {
-    if (panelMode !== 'none') {
-      window.setTimeout(() => {
-        panelOutputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-      }, 40);
-    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   }, [panelMode]);
+
+  useEffect(() => {
+    void checkForAppUpdate().then((upd) => {
+      if (upd) setAvailableUpdate(upd);
+    });
+  }, []);
 
   useEffect(() => {
     if (panelMode === 'export' && isUnlocked) {
@@ -377,11 +387,13 @@ export function App() {
 
   useEffect(() => {
     if (!isUnlocked) return;
+    setLastActivityAt(Date.now());
     let timer = window.setTimeout(() => {
       void lockVault(t.vaultLockedAuto);
     }, AUTO_LOCK_MS);
 
     const resetTimer = () => {
+      setLastActivityAt(Date.now());
       window.clearTimeout(timer);
       timer = window.setTimeout(() => {
         void lockVault(t.vaultLockedAuto);
@@ -626,6 +638,30 @@ export function App() {
     }
     setPanelCopied(true);
     window.setTimeout(() => setPanelCopied(false), 2000);
+  };
+
+  const handleClearClipboardNow = async () => {
+    try {
+      await navigator.clipboard?.writeText('');
+    } catch {
+      // ignore
+    }
+    setCopiedTimer(null);
+  };
+
+  const handleDownloadEmergencyKit = (recoveryKey?: string) => {
+    const html = generateEmergencyKitHtml(
+      vaultProfile || 'local-vault',
+      recoveryKey || 'Use sua Chave de Recuperação 256-bit gerada na criação do cofre',
+      localStorage.getItem('pangolin-sync-url') || ''
+    );
+    const blob = new Blob([html], { type: 'text/html' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'pangolin-emergency-kit.html';
+    a.click();
+    URL.revokeObjectURL(url);
   };
 
   const handleDownloadBackup = () => {
@@ -1043,6 +1079,21 @@ export function App() {
               </button>
             </div>
 
+            {!vaultInitialized && (
+              <p className="text-[0.78rem] leading-[1.45] text-[var(--muted)]">
+                Como o Pangolin não guarda sua senha mestra, não existe botão &ldquo;Esqueci minha senha&rdquo;. Guarde sua Chave de Recuperação em um local físico seguro.
+              </p>
+            )}
+
+            <details className="rounded-[8px] border border-[var(--border-subtle)] px-3 py-2 text-[0.76rem] text-[var(--muted)]">
+              <summary className="cursor-pointer select-none font-medium text-[var(--text)]">
+                Ver detalhes criptográficos
+              </summary>
+              <p className="mt-1.5 leading-[1.45]">
+                Suas senhas são cifradas localmente com XChaCha20-Poly1305 (AEAD) e derivação Argon2id + HKDF-SHA256 antes de qualquer exportação ou sincronização.
+              </p>
+            </details>
+
             {vaultInitialized && (
               <div className="flex flex-col items-center gap-1.5">
                 <button
@@ -1190,13 +1241,78 @@ export function App() {
                   type="button"
                   onClick={() => void lockVault()}
                   className="pangolin-btn pangolin-btn-danger pangolin-btn-sm"
+                  title={`Bloqueio automático em ${Math.max(
+                    0,
+                    Math.ceil((AUTO_LOCK_MS - (nowMs - lastActivityAt)) / 1000)
+                  )}s`}
                 >
-                  <Lock size={13} />
+                  <span className="relative inline-flex h-[18px] w-[18px] items-center justify-center">
+                    <svg className="absolute inset-0 -rotate-90" viewBox="0 0 20 20" aria-hidden="true">
+                      <circle
+                        cx="10"
+                        cy="10"
+                        r="8.5"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeOpacity="0.25"
+                        strokeWidth="1.5"
+                      />
+                      <circle
+                        cx="10"
+                        cy="10"
+                        r="8.5"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.5"
+                        strokeDasharray={53.4}
+                        strokeDashoffset={
+                          53.4 * Math.min(1, Math.max(0, (nowMs - lastActivityAt) / AUTO_LOCK_MS))
+                        }
+                      />
+                    </svg>
+                    <Lock size={10} />
+                  </span>
                   {t.lock}
                 </button>
               </div>
             </div>
           </header>
+
+          {availableUpdate && (
+            <div className="mx-5 mt-4 flex flex-wrap items-center justify-between gap-3 rounded-[12px] border border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-[0.84rem]">
+              <div className="flex flex-col gap-0.5">
+                <strong className="text-[var(--text)]">
+                  Nova versão v{availableUpdate.version} disponível
+                </strong>
+                <span className="text-[var(--muted)]">
+                  Um backup criptografado do cofre será salvo automaticamente antes de aplicar a atualização.
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={updateProgress !== null}
+                  onClick={() => {
+                    setUpdateProgress(0);
+                    void availableUpdate
+                      .install((pct) => setUpdateProgress(pct))
+                      .catch(() => setUpdateProgress(null));
+                  }}
+                  className="pangolin-btn pangolin-btn-primary pangolin-btn-sm"
+                >
+                  {updateProgress !== null ? `Atualizando (${updateProgress}%)…` : 'Atualizar agora'}
+                </button>
+                <button
+                  type="button"
+                  disabled={updateProgress !== null}
+                  onClick={() => setAvailableUpdate(null)}
+                  className="pangolin-btn pangolin-btn-secondary pangolin-btn-sm"
+                >
+                  Depois
+                </button>
+              </div>
+            </div>
+          )}
 
           {newVaultRecoveryKey && (
             <div className="mx-5 mt-4 rounded-[12px] border border-[var(--warning)] bg-[var(--surface)] p-4">
@@ -1221,6 +1337,13 @@ export function App() {
                   </button>
                   <button
                     type="button"
+                    onClick={() => handleDownloadEmergencyKit(newVaultRecoveryKey)}
+                    className="pangolin-btn pangolin-btn-secondary pangolin-btn-sm"
+                  >
+                    Kit de Emergência (.html)
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => setNewVaultRecoveryKey(null)}
                     className="pangolin-btn pangolin-btn-primary pangolin-btn-sm"
                   >
@@ -1231,11 +1354,12 @@ export function App() {
             </div>
           )}
 
-          <main
-            className={`grid grid-cols-1 gap-4 p-5 ${
-              threeColLayout ? 'lg:grid-cols-[220px_320px_1fr]' : 'md:grid-cols-[320px_1fr]'
-            }`}
-          >
+          {panelMode === 'none' ? (
+            <main
+              className={`grid grid-cols-1 gap-4 p-5 ${
+                threeColLayout ? 'lg:grid-cols-[220px_320px_1fr]' : 'md:grid-cols-[320px_1fr]'
+              }`}
+            >
             {threeColLayout && (
               <aside className="pangolin-glass-card flex flex-col gap-2 self-start rounded-[12px] p-4 text-[0.85rem]">
                 <strong className="text-[var(--text)]">Pastas (Arraste itens aqui)</strong>
@@ -1698,7 +1822,7 @@ export function App() {
                 <div className="pangolin-glass-well flex flex-col items-center justify-center gap-3 rounded-[8px] px-6 py-12 text-center">
                   <p className="text-[0.95rem] font-medium text-[var(--text)]">{t.emptyTitle}</p>
                   <p className="text-[0.85rem] text-[var(--muted)]">{t.emptyHint}</p>
-                  {searchQuery && (
+                  {searchQuery ? (
                     <button
                       type="button"
                       onClick={() => setSearchQuery('')}
@@ -1706,6 +1830,32 @@ export function App() {
                     >
                       {t.clearSearch}
                     </button>
+                  ) : (
+                    items.length === 0 && (
+                      <div className="mt-1 flex flex-wrap items-center justify-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setPanelMode('export')}
+                          className="pangolin-btn pangolin-btn-primary pangolin-btn-sm"
+                        >
+                          Importar do Chrome / Bitwarden
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setPanelMode('generator')}
+                          className="pangolin-btn pangolin-btn-secondary pangolin-btn-sm"
+                        >
+                          Criar primeira senha forte
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDownloadEmergencyKit()}
+                          className="pangolin-btn pangolin-btn-secondary pangolin-btn-sm"
+                        >
+                          Baixar Kit de Emergência
+                        </button>
+                      </div>
+                    )
                   )}
                 </div>
               ) : (
@@ -1897,12 +2047,13 @@ export function App() {
                 </ul>
               )}
             </section>
-
-            {panelMode !== 'none' && (
+            </main>
+          ) : (
+            <main className="p-5">
               <section
                 ref={panelOutputRef}
                 id="panelOutput"
-                className="pangolin-glass-card col-span-full flex flex-col gap-3 rounded-[12px] p-[18px]"
+                className="pangolin-glass-card flex flex-col gap-3 rounded-[12px] p-[18px]"
               >
                 <div className="flex items-center justify-between gap-3 border-b border-[var(--border-subtle)] pb-3">
                   <h3 className="text-[1.1rem] font-bold leading-[1.3] text-[var(--text)]">
@@ -2324,6 +2475,7 @@ export function App() {
                           onClick={() => {
                             setItemPass(generatedPw);
                             setShowFormPass(true);
+                            setPanelMode('none');
                           }}
                           className="pangolin-btn pangolin-btn-primary pangolin-btn-sm"
                         >
@@ -2554,13 +2706,34 @@ export function App() {
                               </div>
                             </div>
                             {targetItem && (finding.isWeak || finding.isReused || finding.missingTotp) && (
-                              <button
-                                type="button"
-                                onClick={() => handleLoadForEdit(targetItem)}
-                                className="pangolin-btn pangolin-btn-secondary pangolin-btn-sm"
-                              >
-                                {t.fix}
-                              </button>
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                {targetItem.domain && (finding.isWeak || finding.isReused) && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const raw = targetItem.domain.trim();
+                                      const href = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
+                                      window.open(href, '_blank', 'noopener,noreferrer');
+                                      handleLoadForEdit(targetItem);
+                                      void regeneratePassword();
+                                      setPanelMode('generator');
+                                    }}
+                                    className="pangolin-btn pangolin-btn-primary pangolin-btn-sm"
+                                  >
+                                    Trocar agora
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    handleLoadForEdit(targetItem);
+                                    setPanelMode('none');
+                                  }}
+                                  className="pangolin-btn pangolin-btn-secondary pangolin-btn-sm"
+                                >
+                                  {t.fix}
+                                </button>
+                              </div>
                             )}
                           </div>
                         );
@@ -2698,8 +2871,32 @@ export function App() {
                   </div>
                 )}
               </section>
-            )}
-          </main>
+            </main>
+          )}
+
+          {copiedTimer && copiedTimer.seconds > 0 && (
+            <div
+              role="status"
+              className="fixed bottom-5 left-5 z-50 flex w-72 flex-col gap-2 rounded-[10px] border border-[var(--border)] bg-[var(--surface-solid)] px-4 py-2.5 shadow-lg"
+            >
+              <div className="flex items-center justify-between gap-2 text-[0.8rem] text-[var(--text)]">
+                <span>Área de transferência limpa em {copiedTimer.seconds}s</span>
+                <button
+                  type="button"
+                  onClick={() => void handleClearClipboardNow()}
+                  className="pangolin-btn pangolin-btn-secondary pangolin-btn-sm px-2 py-0.5 text-[0.74rem]"
+                >
+                  Limpar agora
+                </button>
+              </div>
+              <div className="h-1 w-full overflow-hidden rounded-full bg-[var(--well-bg)]">
+                <div
+                  className="h-full bg-[var(--primary)] transition-all duration-1000 ease-linear"
+                  style={{ width: `${Math.min(100, (copiedTimer.seconds / 20) * 100)}%` }}
+                />
+              </div>
+            </div>
+          )}
 
           {undoDeleted && (
             <div className="fixed bottom-5 right-5 z-50 flex items-center gap-3 rounded-[10px] border border-[var(--border)] bg-[var(--surface-solid)] px-4 py-2.5 shadow-lg">
